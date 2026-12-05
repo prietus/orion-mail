@@ -1,6 +1,6 @@
 # Keys
 
-The default key bindings, as printed by `orion --print-keys`. Press `?` in
+The default key bindings, as printed by `orion-mail --print-keys`. Press `?` in
 Orion to see them, and rebind any of them in the configuration file:
 
 ```toml

@@ -1,4 +1,4 @@
-//! Local API of `orion daemon`: a Unix socket speaking JSON, one object per line.
+//! Local API of `orion-mail daemon`: a Unix socket speaking JSON, one object per line.
 //!
 //! Requests: `{"cmd":"status"}`, `{"cmd":"sync"}`, `{"cmd":"subscribe"}`, `{"cmd":"ping"}`.
 //! Replies: `{"ok":true,...}` or `{"ok":false,"error":"..."}`.

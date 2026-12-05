@@ -1,4 +1,4 @@
-//! `orion account …`: adding accounts the easy way (modelled on relaymail's
+//! `orion-mail account …`: adding accounts the easy way (modelled on relaymail's
 //! account setup). Known providers are recognised from the address; for
 //! iCloud/Gmail/Yahoo/Fastmail the app-password page is opened; Outlook signs
 //! in with Microsoft (device code + Authenticator). Other domains are looked up
@@ -422,7 +422,7 @@ fn tls_value(t: TlsMode) -> &'static str {
 /// restored.
 fn append_account(path: &Path, plan: &Plan) -> Result<()> {
     let mut block = format!(
-        "\n# Added by `orion account add`.\n[[account]]\nname = {}\nbackend = \"{}\"\nhost = {}\nport = {}\ntls = \"{}\"\nuser = {}\n",
+        "\n# Added by `orion-mail account add`.\n[[account]]\nname = {}\nbackend = \"{}\"\nhost = {}\nport = {}\ntls = \"{}\"\nuser = {}\n",
         q(&plan.name),
         if plan.pop3 { "pop3" } else { "imap" },
         q(&plan.incoming.host),
@@ -442,7 +442,7 @@ fn append_account(path: &Path, plan: &Plan) -> Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let new = format!("{}{block}", original.as_deref().unwrap_or("# Orion configuration (see `orion --print-config`)\n"));
+    let new = format!("{}{block}", original.as_deref().unwrap_or("# Orion configuration (see `orion-mail --print-config`)\n"));
     std::fs::write(path, &new).with_context(|| format!("writing {}", path.display()))?;
     match Config::load(Some(path)) {
         Ok(cfg) if cfg.accounts.iter().any(|a| a.name == plan.name) => Ok(()),
@@ -456,7 +456,7 @@ fn append_account(path: &Path, plan: &Plan) -> Result<()> {
     }
 }
 
-/// `orion account login <name>`: signs in again (OAuth) or replaces the stored password.
+/// `orion-mail account login <name>`: signs in again (OAuth) or replaces the stored password.
 pub fn login(io: &mut dyn Io, deps: &Deps, cfg: &Config, name: &str) -> Result<()> {
     let acc = cfg.accounts.iter().find(|a| a.name == name).ok_or_else(|| anyhow!("no account called `{name}`"))?;
     let imap = match &acc.kind {
@@ -486,7 +486,7 @@ pub fn login(io: &mut dyn Io, deps: &Deps, cfg: &Config, name: &str) -> Result<(
     Ok(())
 }
 
-/// `orion account test [name]`: connects and reports counts (never message contents).
+/// `orion-mail account test [name]`: connects and reports counts (never message contents).
 pub fn test(io: &mut dyn Io, deps: &Deps, cfg: &Config, name: Option<&str>) -> Result<()> {
     let accounts: Vec<&AccountConfig> = cfg.accounts.iter().filter(|a| name.is_none_or(|n| a.name == n)).collect();
     if accounts.is_empty() {
@@ -593,7 +593,7 @@ pub(crate) mod tests {
 
     fn tmp_config() -> (tempfile::TempDir, std::path::PathBuf) {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("orion").join("config.toml");
+        let path = dir.path().join("orion-mail").join("config.toml");
         (dir, path)
     }
 

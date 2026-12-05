@@ -1,11 +1,11 @@
 # Command line
 
-## orion
+## orion-mail
 
 ```
 A fast terminal mail client: IMAP, POP3, JMAP and mbox, native HTML and images, OpenPGP with YubiKey
 
-Usage: orion [OPTIONS] [COMMAND]
+Usage: orion-mail [OPTIONS] [COMMAND]
 
 Commands:
   daemon    Run in the background: sync, detect new mail, notify and serve the local API
@@ -17,23 +17,23 @@ Commands:
   help      Print this message or the help of the given subcommand(s)
 
 Options:
-  -c, --config <CONFIG>  Configuration file (default: ~/.config/orion/config.toml)
+  -c, --config <CONFIG>  Configuration file (default: ~/.config/orion-mail/config.toml)
   -m, --mbox <MBOX>      Open an mbox file (or a directory) directly, without a configuration
-      --cache <CACHE>    SQLite cache path (default: ~/.cache/orion/cache.sqlite)
+      --cache <CACHE>    SQLite cache path (default: ~/.cache/orion-mail/cache.sqlite)
       --no-cache         Do not use the local cache
       --print-config     Print an example configuration and exit
       --print-keys       Print the default key bindings (a Markdown table) and exit
-      --socket <SOCKET>  Daemon socket (default: $XDG_RUNTIME_DIR/orion.sock, or [daemon] socket)
+      --socket <SOCKET>  Daemon socket (default: $XDG_RUNTIME_DIR/orion-mail.sock, or [daemon] socket)
   -h, --help             Print help
   -V, --version          Print version
 ```
 
-## orion account
+## orion-mail account
 
 ```
 Add, sign in, test and list accounts
 
-Usage: orion account [OPTIONS] <COMMAND>
+Usage: orion-mail account [OPTIONS] <COMMAND>
 
 Commands:
   add    Add an account: detects the provider, opens the app-password page or signs in with Microsoft, tests the connection and saves it
@@ -43,73 +43,73 @@ Commands:
   help   Print this message or the help of the given subcommand(s)
 
 Options:
-      --socket <SOCKET>  Daemon socket (default: $XDG_RUNTIME_DIR/orion.sock, or [daemon] socket)
+      --socket <SOCKET>  Daemon socket (default: $XDG_RUNTIME_DIR/orion-mail.sock, or [daemon] socket)
   -h, --help             Print help
 ```
 
-## orion status
+## orion-mail status
 
 ```
 Show unread counts from the running daemon
 
-Usage: orion status [OPTIONS]
+Usage: orion-mail status [OPTIONS]
 
 Options:
       --json             Machine-readable JSON
       --waybar           Output for a Waybar custom module ({"text","tooltip","class"})
-      --socket <SOCKET>  Daemon socket (default: $XDG_RUNTIME_DIR/orion.sock, or [daemon] socket)
+      --socket <SOCKET>  Daemon socket (default: $XDG_RUNTIME_DIR/orion-mail.sock, or [daemon] socket)
   -h, --help             Print help
 ```
 
-## orion watch
+## orion-mail watch
 
 ```
 Print daemon events (new mail, counts, errors) as they happen
 
-Usage: orion watch [OPTIONS]
+Usage: orion-mail watch [OPTIONS]
 
 Options:
       --json             One JSON object per line
-      --socket <SOCKET>  Daemon socket (default: $XDG_RUNTIME_DIR/orion.sock, or [daemon] socket)
+      --socket <SOCKET>  Daemon socket (default: $XDG_RUNTIME_DIR/orion-mail.sock, or [daemon] socket)
   -h, --help             Print help
 ```
 
-## orion sync
+## orion-mail sync
 
 ```
 Ask the daemon to check for new mail now
 
-Usage: orion sync [OPTIONS]
+Usage: orion-mail sync [OPTIONS]
 
 Options:
-      --socket <SOCKET>  Daemon socket (default: $XDG_RUNTIME_DIR/orion.sock, or [daemon] socket)
+      --socket <SOCKET>  Daemon socket (default: $XDG_RUNTIME_DIR/orion-mail.sock, or [daemon] socket)
   -h, --help             Print help
 ```
 
-## orion daemon
+## orion-mail daemon
 
 ```
 Run in the background: sync, detect new mail, notify and serve the local API
 
-Usage: orion daemon [OPTIONS]
+Usage: orion-mail daemon [OPTIONS]
 
 Options:
-      --socket <SOCKET>  Daemon socket (default: $XDG_RUNTIME_DIR/orion.sock, or [daemon] socket)
+      --socket <SOCKET>  Daemon socket (default: $XDG_RUNTIME_DIR/orion-mail.sock, or [daemon] socket)
   -h, --help             Print help
 ```
 
-## orion contacts
+## orion-mail contacts
 
 ```
 Search the address book ([contacts] sources): "Name <email>" lines
 
-Usage: orion contacts [OPTIONS] [QUERY]
+Usage: orion-mail contacts [OPTIONS] [QUERY]
 
 Arguments:
   [QUERY]  Text to look for (in names and addresses); all contacts if omitted
 
 Options:
-      --socket <SOCKET>  Daemon socket (default: $XDG_RUNTIME_DIR/orion.sock, or [daemon] socket)
+      --socket <SOCKET>  Daemon socket (default: $XDG_RUNTIME_DIR/orion-mail.sock, or [daemon] socket)
   -h, --help             Print help
 ```
 

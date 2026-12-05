@@ -1,15 +1,15 @@
 # Configuration file
 
-Orion reads `~/.config/orion/config.toml` (`--config` for another path).
-This is the complete example, as printed by `orion --print-config`; every
+Orion reads `~/.config/orion-mail/config.toml` (`--config` for another path).
+This is the complete example, as printed by `orion-mail --print-config`; every
 option is documented in it. Create yours with:
 
 ```sh
-orion --print-config > ~/.config/orion/config.toml
+orion-mail --print-config > ~/.config/orion-mail/config.toml
 ```
 
 ```toml
-# ~/.config/orion/config.toml
+# ~/.config/orion-mail/config.toml
 
 [ui]
 # auto | sixel | kitty | iterm2 | halfblocks | none
@@ -62,7 +62,7 @@ keyservers = ["hkps://keys.openpgp.org"]
 # send your public key in an Autocrypt header (others can then reply encrypted)
 autocrypt = true
 
-# Background daemon: `orion daemon` (see contrib/orion.service)
+# Background daemon: `orion-mail daemon` (see contrib/orion-mail.service)
 [contacts]
 # address suggestions when writing mail, in order of preference:
 #   "eds"            GNOME / Evolution address books (incl. GNOME Online Accounts)
@@ -72,7 +72,7 @@ autocrypt = true
 sources = ["eds", "mail"]
 
 [daemon]
-# socket = "/run/user/1000/orion.sock"
+# socket = "/run/user/1000/orion-mail.sock"
 notify = true
 notify_command = "notify-send"
 # Runs on new mail; details come in ORION_ACCOUNT, ORION_MAILBOX, ORION_COUNT,

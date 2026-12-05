@@ -45,7 +45,7 @@ pub struct Compose {
 }
 
 pub fn drafts_dir() -> PathBuf {
-    dirs::data_dir().unwrap_or_else(std::env::temp_dir).join("orion").join("drafts")
+    dirs::data_dir().unwrap_or_else(std::env::temp_dir).join("orion-mail").join("drafts")
 }
 
 /// Creates a private (0600) draft file.

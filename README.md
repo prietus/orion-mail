@@ -12,7 +12,7 @@ every feature, the configuration and key reference, and a FAQ.
 
 - **Protocols**: IMAP (with IDLE), POP3, JMAP and local mbox; SMTP and JMAP
   for sending. Gmail, Outlook (OAuth), iCloud and your own server are set up
-  with `orion account add`.
+  with `orion-mail account add`.
 - **Fast**: a local SQLite cache, incremental sync and lists of 100k messages
   that stay instant.
 - **HTML, natively**: a built-in HTML/CSS renderer for the terminal, and an
@@ -22,7 +22,7 @@ every feature, the configuration and key reference, and a FAQ.
   are only fetched when you ask (tracking pixels never).
 - **OpenPGP** through GnuPG: decrypt, verify, sign and encrypt (PGP/MIME),
   YubiKey/OpenPGP cards with a built-in PIN prompt, Autocrypt, keyserver lookup.
-- **Daemon** (`orion daemon`): new-mail notifications, a hook, and a JSON API
+- **Daemon** (`orion-mail daemon`): new-mail notifications, a hook, and a JSON API
   on a Unix socket for status bars (Waybar and waymobar samples in `contrib/`).
 - **Looks**: Catppuccin themes, Nerd Font icons, three-pane layout; every key
   is configurable.
@@ -37,12 +37,12 @@ every feature, the configuration and key reference, and a FAQ.
 ## Install
 
 ```sh
-git clone https://github.com/prietus/orion
-cd orion
+git clone https://github.com/prietus/orion-mail
+cd orion-mail
 cargo build --release
-install -Dm755 target/release/orion ~/.local/bin/orion
-orion account add            # guided: finds the servers, signs in
-orion                        # start
+install -Dm755 target/release/orion-mail ~/.local/bin/orion-mail
+orion-mail account add            # guided: finds the servers, signs in
+orion-mail                        # start
 ```
 
 ## Status
@@ -62,9 +62,9 @@ orion                        # start
 
 ```sh
 cargo build --release
-./target/release/orion --mbox testdata/demo.mbox     # no configuration needed
-./target/release/orion --print-config > ~/.config/orion/config.toml
-./target/release/orion                               # uses the configuration
+./target/release/orion-mail --mbox testdata/demo.mbox     # no configuration needed
+./target/release/orion-mail --print-config > ~/.config/orion-mail/config.toml
+./target/release/orion-mail                               # uses the configuration
 ```
 
 Press `?` inside Orion to see every key binding.
@@ -84,7 +84,7 @@ Suggestions come from `[contacts] sources`, in order: `"eds"` (GNOME /
 Evolution address books, including GNOME Online Accounts such as iCloud or
 Google, read over D-Bus without seeing their passwords), `"mail"` (people
 who wrote to you), `"vcard:<file or folder>"`, and `"command:<cmd>"` (lines
-`email<TAB>name`, the mutt query format: khard, abook…). `orion contacts
+`email<TAB>name`, the mutt query format: khard, abook…). `orion-mail contacts
 [text]` searches it from the shell.
 
 With `composer = "editor"` Orion goes straight to your editor instead:
@@ -182,16 +182,16 @@ yourself; answering an encrypted message starts with encryption on.
   key). Orion also sends your key in an `Autocrypt:` header
   (`[pgp] autocrypt = true`), and `pgp_key` per account picks another key to
   sign with. Keys you accept after comparing fingerprints are remembered in
-  `~/.local/share/orion/accepted-keys`.
+  `~/.local/share/orion-mail/accepted-keys`.
 - **Sending**: JMAP accounts submit through JMAP. Others use `[account.smtp]`
-  (written by `orion account add`): implicit TLS or STARTTLS (never falls back
+  (written by `orion-mail account add`): implicit TLS or STARTTLS (never falls back
   to plain text), AUTH PLAIN/LOGIN, or XOAUTH2 for Outlook with the same
   Microsoft sign-in. If a recipient is rejected nothing is sent.
 - **Sent copy**: appended to the server's Sent mailbox (found by its IMAP
   special-use flag or usual name, created if missing). Gmail files sent mail
   itself, so Orion skips it there (`save_sent` overrides). A failure to save
   the copy is reported as a warning: the message did go out.
-- **Drafts never get lost**: the draft lives in `~/.local/share/orion/drafts/`
+- **Drafts never get lost**: the draft lives in `~/.local/share/orion-mail/drafts/`
   (mode 0600) until it is sent.
 - Bcc recipients only go in the SMTP envelope, never in the message.
 - The `Message-ID` uses your address's domain, not this machine's name.
@@ -202,13 +202,13 @@ Per account: `from = "Ana García <ana@example.org>"`, `signature = "..."`,
 ### Adding accounts
 
 ```sh
-orion account add you@icloud.com     # detects the provider and guides you
-orion account test                   # connects to every account, prints counts
-orion account login <name>           # sign in again / replace a password
-orion account list
+orion-mail account add you@icloud.com     # detects the provider and guides you
+orion-mail account test                   # connects to every account, prints counts
+orion-mail account login <name>           # sign in again / replace a password
+orion-mail account list
 ```
 
-`orion account add` recognises iCloud, Gmail, Yahoo and Fastmail (it opens
+`orion-mail account add` recognises iCloud, Gmail, Yahoo and Fastmail (it opens
 their app-password page) and Outlook/Hotmail/Live (it signs in with
 Microsoft: you open `microsoft.com/devicelogin` on any device, enter the code
 and approve it in Authenticator; IMAP then uses XOAUTH2 and tokens refresh by
@@ -271,7 +271,7 @@ Tests that need a missing tool are skipped, not failed.
 
 ### Background daemon and local API
 
-`orion daemon` runs the same account threads as the UI, without a screen: it
+`orion-mail daemon` runs the same account threads as the UI, without a screen: it
 syncs, checks the **watched** mailboxes for new mail (per account,
 `watch = ["INBOX"]` by default, `["*"]` for all), sends desktop notifications
 (`notify-send`) and runs an optional `on_new_mail` hook. The hook gets the
@@ -280,11 +280,11 @@ details in environment variables (`ORION_ACCOUNT`, `ORION_MAILBOX`,
 interpolated into the command, so a crafted subject cannot inject shell code.
 The first sync after start only records a baseline (no notification storm).
 
-The API is a Unix socket (`$XDG_RUNTIME_DIR/orion.sock`, mode 0600) speaking
+The API is a Unix socket (`$XDG_RUNTIME_DIR/orion-mail.sock`, mode 0600) speaking
 JSON, one object per line:
 
 ```sh
-$ echo '{"cmd":"status"}' | socat - UNIX-CONNECT:$XDG_RUNTIME_DIR/orion.sock
+$ echo '{"cmd":"status"}' | socat - UNIX-CONNECT:$XDG_RUNTIME_DIR/orion-mail.sock
 {"ok":true,"status":{"version":"0.1.0","unread":3,"unread_all":5,"accounts":[...]}}
 ```
 
@@ -296,8 +296,8 @@ $ echo '{"cmd":"status"}' | socat - UNIX-CONNECT:$XDG_RUNTIME_DIR/orion.sock
 | `{"cmd":"subscribe"}` | then a stream of `new_mail`, `counts` and `error` events |
 | `{"cmd":"ping"}` | `{"ok":true}` |
 
-Built-in clients: `orion status` (`--json`, `--waybar`), `orion watch`
-(`--json`), `orion sync`. See `contrib/orion.service` (systemd user unit),
+Built-in clients: `orion-mail status` (`--json`, `--waybar`), `orion-mail watch`
+(`--json`), `orion-mail sync`. See `contrib/orion-mail.service` (systemd user unit),
 `contrib/waybar.jsonc` (Waybar module) and `contrib/waymobar.hs` (waymobar
 widget).
 
@@ -358,7 +358,7 @@ poll_interval = 120         # seconds between checks
 cache_bodies = true
 ```
 
-The cache lives in `~/.cache/orion/cache.sqlite` (`--cache` for another path,
+The cache lives in `~/.cache/orion-mail/cache.sqlite` (`--cache` for another path,
 `--no-cache` to disable it). On start-up the last known state is shown
 instantly and syncing happens in the background; without network you can
 keep reading everything that was already downloaded.
@@ -386,7 +386,7 @@ crates/
   orion-store     SQLite cache: mailboxes, envelopes, sync state, bodies
   orion-html      HTML+CSS → styled document → layout at a given width
   orion-crypto    GnuPG: decrypt, verify, encrypt, sign, card status; PGP/MIME
-  orion-tui       `orion` binary (ratatui + ratatui-image), account threads
+  orion-tui       `orion-mail` binary (ratatui + ratatui-image), account threads
 scripts/fake_imap.py   minimal IMAP server for the tests
 testdata/demo.mbox
 ```

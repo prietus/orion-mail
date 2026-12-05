@@ -8,7 +8,7 @@ description.workspace = true
 rust-version = "1.98"
 
 [[bin]]
-name = "orion"
+name = "orion-mail"
 path = "src/main.rs"
 
 [dependencies]

@@ -370,7 +370,7 @@ mod daemon {
             return;
         };
         let dir = tempfile::tempdir().unwrap();
-        let socket = dir.path().join("orion.sock");
+        let socket = dir.path().join("orion-mail.sock");
         let hook_out = dir.path().join("hook.txt");
         let mut cfg = Config::default();
         cfg.daemon.notify = false;
@@ -536,7 +536,7 @@ mod protocols {
 
         dv.deliver(None, "Old mail", "already there");
         let dir = tempfile::tempdir().unwrap();
-        let socket = dir.path().join("orion.sock");
+        let socket = dir.path().join("orion-mail.sock");
         let mut cfg = Config::default();
         cfg.daemon.notify = false;
         let mut imap = dv.imap_config(PASSWORD);

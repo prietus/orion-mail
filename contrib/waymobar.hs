@@ -1,7 +1,7 @@
 -- waymobar widget: unread mail from the Orion daemon.
 --
--- 1. Run the daemon (`orion daemon`, or contrib/orion.service) and make sure
---    `orion` is in PATH (e.g. ln -s ~/orion/target/release/orion ~/.local/bin/).
+-- 1. Run the daemon (`orion-mail daemon`, or contrib/orion-mail.service) and make sure
+--    `orion-mail` is in PATH (e.g. ln -s ~/orion-mail/target/release/orion-mail ~/.local/bin/).
 -- 2. In ~/.config/waymobar/waymobar.hs, add `parse` to the JSON import and
 --    `intercalate` to the Data.List one:
 --        import Waymobar.JSON (JValue (..), lookupKey, parse)
@@ -10,7 +10,7 @@
 --        , right = [ inClickablePill mail, ... ]
 -- 4. `waymobar --recompile`, then restart waymobar.
 --
--- It reads `orion status --waybar` every 15 s: an envelope while there is
+-- It reads `orion-mail status --waybar` every 15 s: an envelope while there is
 -- nothing new, the unread count (and another colour) when there is, red if
 -- an account has an error, and nothing while the daemon is not running.
 -- With the pointer on it, the newest unread messages (subject in bold, then
@@ -18,13 +18,13 @@
 -- click opens Orion in foot. `iconAt`, `sym1`, `num` and the colours are the helpers of
 -- the sample config (Material Symbols icons); use your own if they differ.
 
--- | Unread mail from the Orion daemon (`orion daemon`). With the pointer on
+-- | Unread mail from the Orion daemon (`orion-mail daemon`). With the pointer on
 -- it, the newest unread messages (subject, sender, mailbox), or no popover
 -- at all when there is nothing new. A click opens Orion in foot. Hidden
 -- while the daemon is not running.
 mail :: Widget
-mail = spawnOnClick "foot -e orion" $ periodicHoverIO 15 $ pure $ do
-  out <- readCommand "orion status --waybar"
+mail = spawnOnClick "foot -e orion-mail" $ periodicHoverIO 15 $ pure $ do
+  out <- readCommand "orion-mail status --waybar"
   pure $ case parse out of
     Just o | Just (JStr cls) <- lookupKey "class" o, cls /= "offline" ->
       let s k v = case lookupKey k v of Just (JStr x) -> x; _ -> ""

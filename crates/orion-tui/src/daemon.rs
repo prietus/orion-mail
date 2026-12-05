@@ -1,4 +1,4 @@
-//! `orion daemon`: syncs in the background (the same account threads the UI
+//! `orion-mail daemon`: syncs in the background (the same account threads the UI
 //! uses), detects new mail, notifies and serves the local API.
 
 use std::io::{BufRead, BufReader, Write};
@@ -100,7 +100,7 @@ fn now() -> u64 {
 fn bind(path: &Path) -> Result<UnixListener> {
     if path.exists() {
         if UnixStream::connect(path).is_ok() {
-            bail!("another orion daemon is already running on {}", path.display());
+            bail!("another orion-mail daemon is already running on {}", path.display());
         }
         // Stale socket from a daemon that did not shut down cleanly.
         std::fs::remove_file(path).with_context(|| format!("removing stale socket {}", path.display()))?;
@@ -150,7 +150,7 @@ pub fn run(cfg: Config, cache: Option<PathBuf>, socket: PathBuf, stop: Arc<Atomi
         })?;
     }
 
-    eprintln!("orion daemon: listening on {}", socket.display());
+    eprintln!("orion-mail daemon: listening on {}", socket.display());
     while !stop.load(Ordering::Relaxed) {
         let ev = match rx.recv_timeout(Duration::from_millis(300)) {
             Ok(ev) => ev,
@@ -160,7 +160,7 @@ pub fn run(cfg: Config, cache: Option<PathBuf>, socket: PathBuf, stop: Arc<Atomi
         handle_event(&cfg, &shared, ev);
     }
     let _ = std::fs::remove_file(&socket);
-    eprintln!("orion daemon: stopped");
+    eprintln!("orion-mail daemon: stopped");
     Ok(())
 }
 
@@ -192,7 +192,7 @@ fn handle_event(cfg: &Config, shared: &Mutex<Shared>, ev: Event) {
         }
         Event::Error { account, text } => {
             let Some(a) = s.accounts.get_mut(account) else { return };
-            eprintln!("orion daemon: [{}] {text}", a.name);
+            eprintln!("orion-mail daemon: [{}] {text}", a.name);
             a.error = Some(text.clone());
             let ev = DaemonEvent::Error { account: a.name.clone(), message: text };
             s.broadcast(&ev);
@@ -253,7 +253,7 @@ fn spawn_detached(mut cmd: std::process::Command) {
                 let _ = child.wait();
             });
         }
-        Err(e) => eprintln!("orion daemon: could not run {:?}: {e}", cmd.get_program()),
+        Err(e) => eprintln!("orion-mail daemon: could not run {:?}: {e}", cmd.get_program()),
     }
 }
 

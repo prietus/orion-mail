@@ -6,7 +6,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 pub fn default_path() -> PathBuf {
-    dirs::data_dir().unwrap_or_else(std::env::temp_dir).join("orion").join("accepted-keys")
+    dirs::data_dir().unwrap_or_else(std::env::temp_dir).join("orion-mail").join("accepted-keys")
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

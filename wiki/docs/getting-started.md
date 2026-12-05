@@ -3,7 +3,7 @@
 ## 1. Add an account
 
 ```sh
-orion account add you@example.org
+orion-mail account add you@example.org
 ```
 
 Orion recognises the big providers and guides you through what each needs:
@@ -21,15 +21,15 @@ back.
 Other account commands:
 
 ```sh
-orion account list              # what is configured
-orion account test              # connect to every account and print counts
-orion account login <name>      # sign in again, or replace a password
+orion-mail account list              # what is configured
+orion-mail account test              # connect to every account and print counts
+orion-mail account login <name>      # sign in again, or replace a password
 ```
 
 ## 2. Start Orion
 
 ```sh
-orion
+orion-mail
 ```
 
 The first sync downloads the headers of your folders (a big Outlook inbox
@@ -62,7 +62,7 @@ the [configuration file](reference/config.md).
 ## 4. Make it yours
 
 ```sh
-orion --print-config > ~/.config/orion/config.toml   # only if you have none yet
+orion-mail --print-config > ~/.config/orion-mail/config.toml   # only if you have none yet
 ```
 
 The file documents every option. Popular ones:
@@ -80,6 +80,6 @@ sources = ["eds", "mail"]
 
 ## 5. Optional: the daemon
 
-`orion daemon` keeps checking for new mail in the background, sends desktop
+`orion-mail daemon` keeps checking for new mail in the background, sends desktop
 notifications and feeds your status bar. See
 [Daemon and status bars](daemon.md).

@@ -22,19 +22,19 @@ fi
 
 cd "$ROOT"
 cargo build -q --release
-ORION="$ROOT/target/release/orion"
+ORION="$ROOT/target/release/orion-mail"
 REF=wiki/docs/reference
 
 # ---- configuration file
 {
   echo "# Configuration file"
   echo
-  echo 'Orion reads `~/.config/orion/config.toml` (`--config` for another path).'
-  echo 'This is the complete example, as printed by `orion --print-config`; every'
+  echo 'Orion reads `~/.config/orion-mail/config.toml` (`--config` for another path).'
+  echo 'This is the complete example, as printed by `orion-mail --print-config`; every'
   echo 'option is documented in it. Create yours with:'
   echo
   echo '```sh'
-  echo 'orion --print-config > ~/.config/orion/config.toml'
+  echo 'orion-mail --print-config > ~/.config/orion-mail/config.toml'
   echo '```'
   echo
   echo '```toml'
@@ -46,7 +46,7 @@ REF=wiki/docs/reference
 {
   echo "# Keys"
   echo
-  echo 'The default key bindings, as printed by `orion --print-keys`. Press `?` in'
+  echo 'The default key bindings, as printed by `orion-mail --print-keys`. Press `?` in'
   echo 'Orion to see them, and rebind any of them in the configuration file:'
   echo
   echo '```toml'
@@ -66,7 +66,7 @@ REF=wiki/docs/reference
   echo "# Command line"
   echo
   for cmd in "" "account" "status" "watch" "sync" "daemon" "contacts"; do
-    if [ -z "$cmd" ]; then echo "## orion"; else echo "## orion $cmd"; fi
+    if [ -z "$cmd" ]; then echo "## orion-mail"; else echo "## orion-mail $cmd"; fi
     echo
     echo '```'
     # shellcheck disable=SC2086

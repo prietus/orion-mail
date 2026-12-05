@@ -5,7 +5,7 @@ use serde::Deserialize;
 
 use crate::{Error, Result};
 
-/// Complete configuration (`~/.config/orion/config.toml`).
+/// Complete configuration (`~/.config/orion-mail/config.toml`).
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
@@ -19,7 +19,7 @@ pub struct Config {
     pub accounts: Vec<AccountConfig>,
 }
 
-/// Where address suggestions come from (see `orion contacts`).
+/// Where address suggestions come from (see `orion-mail contacts`).
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ContactsConfig {
@@ -310,11 +310,11 @@ pub enum OAuthProvider {
     Microsoft,
 }
 
-/// `orion daemon`: background sync, notifications and the local API.
+/// `orion-mail daemon`: background sync, notifications and the local API.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct DaemonConfig {
-    /// Unix socket path (default: $XDG_RUNTIME_DIR/orion.sock).
+    /// Unix socket path (default: $XDG_RUNTIME_DIR/orion-mail.sock).
     pub socket: Option<PathBuf>,
     /// Desktop notification for new mail.
     pub notify: bool,
@@ -338,10 +338,10 @@ impl DaemonConfig {
             return p.clone();
         }
         match std::env::var_os("XDG_RUNTIME_DIR").filter(|v| !v.is_empty()) {
-            Some(dir) => PathBuf::from(dir).join("orion.sock"),
+            Some(dir) => PathBuf::from(dir).join("orion-mail.sock"),
             None => {
                 let user = std::env::var("USER").unwrap_or_else(|_| "user".into());
-                std::env::temp_dir().join(format!("orion-{user}.sock"))
+                std::env::temp_dir().join(format!("orion-mail-{user}.sock"))
             }
         }
     }
@@ -417,7 +417,7 @@ pub struct ImapConfig {
     #[serde(default = "yes")]
     pub idle: bool,
     /// Sign in with OAuth2 (XOAUTH2) instead of a password. Tokens live in
-    /// the system keyring (`orion account add` stores them).
+    /// the system keyring (`orion-mail account add` stores them).
     #[serde(default)]
     pub oauth: Option<OAuthProvider>,
     /// Account name (filled in on load; the keyring key).
@@ -498,7 +498,7 @@ impl AccountKind {
 
 impl Config {
     pub fn default_path() -> Option<PathBuf> {
-        dirs::config_dir().map(|d| d.join("orion").join("config.toml"))
+        dirs::config_dir().map(|d| d.join("orion-mail").join("config.toml"))
     }
 
     /// Loads the configuration. If `path` is `None` and the default file does not
@@ -543,7 +543,7 @@ pub fn expand_tilde(p: &Path) -> PathBuf {
     }
 }
 
-pub const EXAMPLE_CONFIG: &str = r#"# ~/.config/orion/config.toml
+pub const EXAMPLE_CONFIG: &str = r#"# ~/.config/orion-mail/config.toml
 
 [ui]
 # auto | sixel | kitty | iterm2 | halfblocks | none
@@ -596,7 +596,7 @@ keyservers = ["hkps://keys.openpgp.org"]
 # send your public key in an Autocrypt header (others can then reply encrypted)
 autocrypt = true
 
-# Background daemon: `orion daemon` (see contrib/orion.service)
+# Background daemon: `orion-mail daemon` (see contrib/orion-mail.service)
 [contacts]
 # address suggestions when writing mail, in order of preference:
 #   "eds"            GNOME / Evolution address books (incl. GNOME Online Accounts)
@@ -606,7 +606,7 @@ autocrypt = true
 sources = ["eds", "mail"]
 
 [daemon]
-# socket = "/run/user/1000/orion.sock"
+# socket = "/run/user/1000/orion-mail.sock"
 notify = true
 notify_command = "notify-send"
 # Runs on new mail; details come in ORION_ACCOUNT, ORION_MAILBOX, ORION_COUNT,
@@ -661,7 +661,7 @@ password_command = "pass show mail/fastmail-token"
 
 /// Path of the local cache (sqlite).
 pub fn cache_path() -> Option<PathBuf> {
-    dirs::cache_dir().map(|d| d.join("orion").join("cache.sqlite"))
+    dirs::cache_dir().map(|d| d.join("orion-mail").join("cache.sqlite"))
 }
 
 #[cfg(test)]

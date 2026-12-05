@@ -53,7 +53,7 @@ Orion explains what went wrong instead of a bare "decryption failed":
   `[pgp] keyservers` (default `hkps://keys.openpgp.org`).
 - **Found, not verified**: Orion shows each fingerprint. Compare it with its
   owner, then `Ctrl-Y` (`A`) accepts it. Accepted keys are remembered in
-  `~/.local/share/orion/accepted-keys`, and messages are encrypted to that
+  `~/.local/share/orion-mail/accepted-keys`, and messages are encrypted to that
   exact fingerprint.
 
 ## Learning keys from mail

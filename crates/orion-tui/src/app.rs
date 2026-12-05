@@ -1105,10 +1105,10 @@ impl App {
     }
 
     /// Opens an attachment with `open_command` (xdg-open), from a private copy
-    /// in ~/.cache/orion/open.
+    /// in ~/.cache/orion-mail/open.
     fn open_attachment(&mut self, i: usize) {
         let Some(a) = self.saveable_attachments().get(i).map(|a| (a.name.clone(), a.data.clone())) else { return };
-        let dir = dirs::cache_dir().unwrap_or_else(std::env::temp_dir).join("orion").join("open");
+        let dir = dirs::cache_dir().unwrap_or_else(std::env::temp_dir).join("orion-mail").join("open");
         let path = match std::fs::create_dir_all(&dir)
             .and_then(|_| std::fs::set_permissions(&dir, std::os::unix::fs::PermissionsExt::from_mode(0o700)))
             .and_then(|_| write_unique(&dir, &a.0, &a.1))

@@ -1,8 +1,8 @@
 site_name: Orion
 site_url: https://orion.priet.us/
 site_description: A fast terminal mail client in Rust — IMAP, POP3, JMAP and mbox, native HTML and images, OpenPGP with YubiKey.
-repo_url: https://github.com/prietus/orion
-repo_name: prietus/orion
+repo_url: https://github.com/prietus/orion-mail
+repo_name: prietus/orion-mail
 edit_uri: edit/main/wiki/docs/
 copyright: Orion is licensed under MIT OR Apache-2.0.
 

@@ -9,7 +9,7 @@ crates/
   orion-store     SQLite cache: folders, headers, sync state, bodies
   orion-html      HTML + CSS → styled document → layout at a given width
   orion-crypto    GnuPG: decrypt, verify, sign, encrypt, cards; PGP/MIME, Autocrypt
-  orion-tui       the `orion` binary: interface, account threads, daemon, wizard
+  orion-tui       the `orion-mail` binary: interface, account threads, daemon, wizard
 scripts/          fake servers for the tests, screenshot renderer
 contrib/          systemd unit, Waybar module, waymobar widget
 wiki/             this site
@@ -67,10 +67,10 @@ tools/wiki/publish.sh --upload   # build and publish
 ```
 
 The configuration and key references are generated from Orion itself
-(`orion --print-config`, `orion --print-keys`), so they cannot go stale.
+(`orion-mail --print-config`, `orion-mail --print-keys`), so they cannot go stale.
 
 ## Contributing
 
 Issues and pull requests are welcome on
-[GitHub](https://github.com/prietus/orion). Please run `cargo test` and
+[GitHub](https://github.com/prietus/orion-mail). Please run `cargo test` and
 `cargo clippy --all-targets` before sending a change.

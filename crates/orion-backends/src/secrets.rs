@@ -1,7 +1,7 @@
 //! Secrets in the system keyring (Secret Service: GNOME Keyring, KWallet...)
 //! through `secret-tool`. Secrets travel over stdin/stdout, never argv.
 //!
-//! Entries carry the attributes `service=orion account=<name> kind=<kind>`.
+//! Entries carry the attributes `service=orion-mail account=<name> kind=<kind>`.
 
 use std::io::Write;
 use std::process::{Command, Stdio};
@@ -25,7 +25,7 @@ impl Kind {
 
 /// Keyring "service" attribute. Tests use their own to never touch real entries.
 pub fn service() -> String {
-    std::env::var("ORION_KEYRING_SERVICE").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "orion".into())
+    std::env::var("ORION_KEYRING_SERVICE").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "orion-mail".into())
 }
 
 fn tool() -> Command {

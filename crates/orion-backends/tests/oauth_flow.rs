@@ -105,7 +105,7 @@ fn microsoft_device_flow_xoauth2_and_rotation() {
     oauth::save(account, &oauth::TokenSet { refresh_token: "R1".into(), expires_at: 0, ..stored }).unwrap();
     oauth::invalidate(account);
     let err = oauth::access_token(OAuthProvider::Microsoft, account).unwrap_err();
-    assert!(err.to_string().contains("orion account login"), "{err}");
+    assert!(err.to_string().contains("orion-mail account login"), "{err}");
 
     secrets::clear(account, Kind::OAuth).unwrap();
     assert!(secrets::lookup(account, Kind::OAuth).unwrap().is_none(), "test entries removed from the keyring");

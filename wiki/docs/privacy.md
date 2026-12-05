@@ -35,11 +35,11 @@ Orion treats every message as content from a stranger.
 
 | What | Where | Access |
 |---|---|---|
-| configuration | `~/.config/orion/config.toml` | yours |
-| cache (headers, bodies as received) | `~/.cache/orion/cache.sqlite` | yours |
-| drafts | `~/.local/share/orion/drafts/` | `0600` / `0700` |
-| accepted keys | `~/.local/share/orion/accepted-keys` | `0600` |
-| daemon socket | `$XDG_RUNTIME_DIR/orion.sock` | `0600` |
+| configuration | `~/.config/orion-mail/config.toml` | yours |
+| cache (headers, bodies as received) | `~/.cache/orion-mail/cache.sqlite` | yours |
+| drafts | `~/.local/share/orion-mail/drafts/` | `0600` / `0700` |
+| accepted keys | `~/.local/share/orion-mail/accepted-keys` | `0600` |
+| daemon socket | `$XDG_RUNTIME_DIR/orion-mail.sock` | `0600` |
 
 Encrypted messages stay encrypted in the cache; the decrypted text only
 exists in memory while you read it.

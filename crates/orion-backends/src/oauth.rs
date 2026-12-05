@@ -170,7 +170,7 @@ pub fn refresh(ep: &Endpoints, tokens: &TokenSet) -> Result<TokenSet> {
         let err = v["error"].as_str().unwrap_or("unknown");
         return Err(match err {
             "invalid_grant" | "interaction_required" => {
-                Error::Auth("the Microsoft sign-in expired or was revoked: run `orion account login <name>`".into())
+                Error::Auth("the Microsoft sign-in expired or was revoked: run `orion-mail account login <name>`".into())
             }
             _ => Error::Auth(format!("token refresh failed: {err} {}", v["error_description"].as_str().unwrap_or_default())),
         });
@@ -235,7 +235,7 @@ pub fn access_token(provider: OAuthProvider, account: &str) -> Result<String> {
     }
     // Serialize refreshes between processes; whoever waits re-reads the keyring.
     let _lock = lock_file(account)?;
-    let stored = load(account)?.ok_or_else(|| Error::Auth(format!("no Microsoft sign-in stored for `{account}`: run `orion account login {account}`")))?;
+    let stored = load(account)?.ok_or_else(|| Error::Auth(format!("no Microsoft sign-in stored for `{account}`: run `orion-mail account login {account}`")))?;
     let tokens = if stored.needs_refresh() {
         let fresh = refresh(&Endpoints::for_provider(provider), &stored)?;
         save(account, &fresh)?;

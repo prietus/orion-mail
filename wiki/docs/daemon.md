@@ -1,6 +1,6 @@
 # Daemon and status bars
 
-`orion daemon` runs the same account threads as the interface, without a
+`orion-mail daemon` runs the same account threads as the interface, without a
 screen. It:
 
 - syncs your accounts and watches the **watched** folders for new mail
@@ -19,34 +19,34 @@ From your window manager's startup — for example
 [rivermonad](https://rivermonad.priet.us)'s `startupHook`:
 
 ```haskell
-spawnOnce "orion daemon"
+spawnOnce "orion-mail daemon"
 ```
 
 or as a systemd user service:
 
 ```sh
-sed 's|%h/.cargo/bin/orion|%h/.local/bin/orion|' contrib/orion.service > ~/.config/systemd/user/orion.service
+sed 's|%h/.cargo/bin/orion-mail|%h/.local/bin/orion-mail|' contrib/orion-mail.service > ~/.config/systemd/user/orion-mail.service
 systemctl --user daemon-reload
-systemctl --user enable --now orion.service
+systemctl --user enable --now orion-mail.service
 ```
 
 !!! warning "After updating Orion"
-    Restart the daemon (`pkill -x orion; orion daemon &`) so the interface
+    Restart the daemon (`pkill -x orion-mail; orion-mail daemon &`) so the interface
     and the daemon are the same version.
 
 ## From the shell
 
 ```sh
-orion status              # unread per account and folder
-orion status --json       # everything, as JSON
-orion status --waybar     # for a status bar (see below)
-orion watch               # print events as they happen
-orion sync                # check for new mail now
+orion-mail status              # unread per account and folder
+orion-mail status --json       # everything, as JSON
+orion-mail status --waybar     # for a status bar (see below)
+orion-mail watch               # print events as they happen
+orion-mail sync                # check for new mail now
 ```
 
 ## Status bars
 
-`orion status --waybar` prints one line of JSON:
+`orion-mail status --waybar` prints one line of JSON:
 
 ```json
 {"text":"✉ 3","tooltip":"…","class":"unread","unread":3,"messages":[…],"errors":[]}
@@ -66,10 +66,10 @@ at once.
 
 ```jsonc
 "custom/mail": {
-    "exec": "orion status --waybar",
+    "exec": "orion-mail status --waybar",
     "return-type": "json",
     "interval": 30,
-    "on-click": "orion sync",
+    "on-click": "orion-mail sync",
     "format": "{}"
 }
 ```
@@ -95,11 +95,11 @@ cannot inject shell code.
 
 ## The API
 
-A Unix socket at `$XDG_RUNTIME_DIR/orion.sock` (only accessible by you),
+A Unix socket at `$XDG_RUNTIME_DIR/orion-mail.sock` (only accessible by you),
 JSON, one object per line:
 
 ```sh
-$ echo '{"cmd":"status"}' | socat - UNIX-CONNECT:$XDG_RUNTIME_DIR/orion.sock
+$ echo '{"cmd":"status"}' | socat - UNIX-CONNECT:$XDG_RUNTIME_DIR/orion-mail.sock
 {"ok":true,"status":{"version":"0.1.0","unread":3,"accounts":[…],"messages":[…]}}
 ```
 

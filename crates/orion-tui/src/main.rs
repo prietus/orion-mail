@@ -36,13 +36,13 @@ use worker::Event;
 #[derive(Parser)]
 #[command(version, about)]
 struct Args {
-    /// Configuration file (default: ~/.config/orion/config.toml).
+    /// Configuration file (default: ~/.config/orion-mail/config.toml).
     #[arg(short, long)]
     config: Option<PathBuf>,
     /// Open an mbox file (or a directory) directly, without a configuration.
     #[arg(short, long)]
     mbox: Option<PathBuf>,
-    /// SQLite cache path (default: ~/.cache/orion/cache.sqlite).
+    /// SQLite cache path (default: ~/.cache/orion-mail/cache.sqlite).
     #[arg(long)]
     cache: Option<PathBuf>,
     /// Do not use the local cache.
@@ -54,7 +54,7 @@ struct Args {
     /// Print the default key bindings (a Markdown table) and exit.
     #[arg(long)]
     print_keys: bool,
-    /// Daemon socket (default: $XDG_RUNTIME_DIR/orion.sock, or [daemon] socket).
+    /// Daemon socket (default: $XDG_RUNTIME_DIR/orion-mail.sock, or [daemon] socket).
     #[arg(long, global = true)]
     socket: Option<PathBuf>,
     #[command(subcommand)]
@@ -142,7 +142,7 @@ fn main() -> Result<()> {
         let deps = setup::Deps::real();
         return match cmd {
             AccountCmd::Add { email } => setup::add(&mut io, &deps, &path, &cfg, email.clone()).map(|name| {
-                println!("Try it with `orion account test {name}`, or just run `orion`.");
+                println!("Try it with `orion-mail account test {name}`, or just run `orion-mail`.");
             }),
             AccountCmd::Login { name } => setup::login(&mut io, &deps, &cfg, name),
             AccountCmd::Test { name } => setup::test(&mut io, &deps, &cfg, name.as_deref()),
@@ -185,7 +185,7 @@ fn main() -> Result<()> {
     if cfg.accounts.is_empty() {
         let path = Config::default_path().map(|p| p.display().to_string()).unwrap_or_default();
         anyhow::bail!(
-            "no accounts configured.\n  Use `orion --mbox <file>` or create {path}\n  (`orion --print-config` prints an example)"
+            "no accounts configured.\n  Use `orion-mail --mbox <file>` or create {path}\n  (`orion-mail --print-config` prints an example)"
         );
     }
     if let Some(Cmd::Daemon) = args.command {

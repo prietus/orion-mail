@@ -6,17 +6,17 @@ Orion is a single binary. You need **Rust 1.98 or newer**
 ([rustup](https://rustup.rs) installs it).
 
 ```sh
-git clone https://github.com/prietus/orion
-cd orion
+git clone https://github.com/prietus/orion-mail
+cd orion-mail
 cargo build --release
-install -Dm755 target/release/orion ~/.local/bin/orion
+install -Dm755 target/release/orion-mail ~/.local/bin/orion-mail
 ```
 
 Make sure `~/.local/bin` is in your `PATH`. To always run the latest build
 while you follow the repository, a symlink works too:
 
 ```sh
-ln -sf "$PWD/target/release/orion" ~/.local/bin/orion
+ln -sf "$PWD/target/release/orion-mail" ~/.local/bin/orion-mail
 ```
 
 ## Optional companions
@@ -60,5 +60,5 @@ If the [daemon](daemon.md) is running, restart it after updating, so that
 the UI and the daemon are the same version:
 
 ```sh
-pkill -x orion; orion daemon &
+pkill -x orion-mail; orion-mail daemon &
 ```

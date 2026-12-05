@@ -1,8 +1,8 @@
 # Accounts and protocols
 
-`orion account add` writes these for you; this page is for doing it by hand
+`orion-mail account add` writes these for you; this page is for doing it by hand
 or understanding what was written. Everything goes in
-`~/.config/orion/config.toml`.
+`~/.config/orion-mail/config.toml`.
 
 ## Backends
 
@@ -25,7 +25,7 @@ backend = "imap"
 host = "imap.example.com"
 tls = "tls"                       # tls (993) | starttls (143) | none
 user = "me@example.com"
-password_command = "secret-tool lookup service orion account work kind password"
+password_command = "secret-tool lookup service orion-mail account work kind password"
 from = "Me <me@example.com>"
 signature = "Me"
 idle = true                       # a second connection waits for new mail
@@ -50,14 +50,14 @@ user = "you@outlook.com"
 oauth = "microsoft"
 ```
 
-Sign in with `orion account login outlook`: open `microsoft.com/devicelogin`,
+Sign in with `orion-mail account login outlook`: open `microsoft.com/devicelogin`,
 enter the code, approve it. IMAP and SMTP then use XOAUTH2 and the token
 refreshes by itself.
 
 ### Gmail, iCloud, Yahoo, Fastmail
 
 They need an **app password** (your normal password is refused);
-`orion account add` opens the page where you create one.
+`orion-mail account add` opens the page where you create one.
 
 ## JMAP
 
@@ -90,7 +90,7 @@ deletes on the server; there is no Trash.
 ## mbox
 
 ```sh
-orion --mbox ~/Mail/archive.mbox
+orion-mail --mbox ~/Mail/archive.mbox
 ```
 
 ## Passwords
@@ -98,14 +98,14 @@ orion --mbox ~/Mail/archive.mbox
 Orion never stores a password in its configuration. Either:
 
 - `password_command = "…"` — any command that prints it (`pass`, `secret-tool`,
-  `gpg -d`…). `orion account add` stores it in the system keyring and writes
+  `gpg -d`…). `orion-mail account add` stores it in the system keyring and writes
   the matching `secret-tool` command.
 - `oauth = "microsoft"` for Outlook.
 - `password = "…"` exists for testing only.
 
 ## Your own server
 
-For a domain of your own, `orion account add` looks for:
+For a domain of your own, `orion-mail account add` looks for:
 
 1. its autoconfig file, Thunderbird's format: `https://autoconfig.<domain>/mail/config-v1.1.xml`
    or `https://<domain>/.well-known/autoconfig/mail/config-v1.1.xml`;

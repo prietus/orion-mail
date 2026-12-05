@@ -39,7 +39,7 @@ An older Orion — usually a daemon started before you updated — rebuilt the
 cache in its own format. Restart the daemon so both are the same version:
 
 ```sh
-pkill -x orion; orion daemon &
+pkill -x orion-mail; orion-mail daemon &
 ```
 
 Current versions repair such a cache when they open it.
@@ -64,7 +64,7 @@ the number and `Enter` opens it.
 
 ### Where are my drafts?
 
-In `~/.local/share/orion/drafts/`, until the message is sent.
+In `~/.local/share/orion-mail/drafts/`, until the message is sent.
 
 ### Does Orion mark everything read when I move through the list?
 

@@ -27,7 +27,7 @@ status bar.
 - **A real compose panel**: address suggestions from your address book (GNOME
   Online Accounts, vCard, khard…), a Vim-like body editor, attachments with a
   file browser — or your own `$EDITOR` if you prefer.
-- **Daemon** (`orion daemon`): desktop notifications, a hook for your own
+- **Daemon** (`orion-mail daemon`): desktop notifications, a hook for your own
   scripts, and a JSON API on a Unix socket for status bars (Waybar and
   waymobar samples included).
 - **Looks**: Catppuccin themes, Nerd Font icons, a three-pane layout. Every key
@@ -36,13 +36,13 @@ status bar.
 ## Quick start
 
 ```sh
-git clone https://github.com/prietus/orion
-cd orion
+git clone https://github.com/prietus/orion-mail
+cd orion-mail
 cargo build --release
-install -Dm755 target/release/orion ~/.local/bin/orion
+install -Dm755 target/release/orion-mail ~/.local/bin/orion-mail
 
-orion account add you@example.org   # finds the servers and signs you in
-orion                               # start reading
+orion-mail account add you@example.org   # finds the servers and signs you in
+orion-mail                               # start reading
 ```
 
 Press ++question++ inside Orion to see every key. New here? Read
@@ -53,4 +53,4 @@ Press ++question++ inside Orion to see every key. New here? Read
 Orion is young but used daily on real Gmail, Outlook and self-hosted
 (Postfix/Dovecot) accounts. The test suite runs against a real Dovecot, real
 GnuPG and fake servers for the edge cases. Bug reports are welcome on
-[GitHub](https://github.com/prietus/orion/issues).
+[GitHub](https://github.com/prietus/orion-mail/issues).

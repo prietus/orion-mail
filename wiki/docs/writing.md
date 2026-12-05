@@ -49,7 +49,7 @@ Search ignores accents ("garcia" finds "García") and ranks your address books
 first, then how often people write to you. From the shell:
 
 ```sh
-orion contacts ana
+orion-mail contacts ana
 ```
 
 ## Attaching files
@@ -107,7 +107,7 @@ close.
   did go out.
 - Replies keep the conversation (`In-Reply-To`, `References`) and never
   include yourself.
-- **Drafts are never lost**: they live in `~/.local/share/orion/drafts/` (only
+- **Drafts are never lost**: they live in `~/.local/share/orion-mail/drafts/` (only
   readable by you) until the message is sent.
 
 Signing and encrypting are described in [OpenPGP and YubiKey](openpgp.md).

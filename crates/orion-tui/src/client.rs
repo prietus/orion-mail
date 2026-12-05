@@ -1,4 +1,4 @@
-//! Command-line clients of the daemon API: `orion status`, `orion watch`, `orion sync`.
+//! Command-line clients of the daemon API: `orion-mail status`, `orion-mail watch`, `orion-mail sync`.
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
@@ -21,7 +21,7 @@ impl Client {
 
     fn connect_timeout(socket: &Path, timeout: Duration) -> Result<Client> {
         let stream = UnixStream::connect(socket)
-            .with_context(|| format!("orion daemon is not running (no socket at {})", socket.display()))?;
+            .with_context(|| format!("orion-mail daemon is not running (no socket at {})", socket.display()))?;
         stream.set_read_timeout(Some(timeout))?;
         stream.set_write_timeout(Some(timeout))?;
         Ok(Client { writer: stream.try_clone()?, reader: BufReader::new(stream) })
@@ -82,7 +82,7 @@ pub fn print_status(socket: &Path, format: StatusFormat) -> Result<()> {
         Ok(s) => s,
         // A status bar should not show an error dialog: report "offline" instead.
         Err(_) if format == StatusFormat::Waybar => {
-            println!(r#"{{"text":"✉ ?","tooltip":"orion daemon is not running","class":"offline"}}"#);
+            println!(r#"{{"text":"✉ ?","tooltip":"orion-mail daemon is not running","class":"offline"}}"#);
             return Ok(());
         }
         Err(e) => return Err(e),

@@ -1555,4 +1555,29 @@ mod original_view_fit {
             assert!(size.width <= p.width && size.height <= p.height, "pane {pane_cols}, snapshot {snap:?}: protocol {size:?} vs placement {}x{}", p.width, p.height);
         }
     }
+
+    /// A tall sixel image scrolled to its middle must only send the rows that
+    /// fit in the pane. (ratatui-image 11 sent `skip` rows too many: the
+    /// image ran past the bottom of the screen and foot scrolled everything
+    /// up — the page looked off-centre, or vanished on a fast scroll.)
+    #[test]
+    #[allow(deprecated)]
+    fn sixel_slice_stays_inside_the_pane() {
+        use ratatui::widgets::Widget;
+        let (cell_w, cell_h) = (10u16, 20u16);
+        let mut picker = Picker::from_fontsize(ratatui_image::FontSize { width: cell_w, height: cell_h });
+        picker.set_protocol_type(ProtocolType::Sixel);
+        let (cols, rows) = (20u16, 200u16);
+        let img = image::DynamicImage::ImageRgb8(image::RgbImage::from_fn((cols * cell_w) as u32, (rows * cell_h) as u32, |x, y| image::Rgb([x as u8, y as u8, (x ^ y) as u8])));
+        let proto = ratatui_image::sliced::SlicedProtocol::new_with_resize(&picker, img, ratatui::layout::Size::new(cols, rows), ratatui_image::Resize::Fit(None)).unwrap();
+        let area = ratatui::layout::Rect::new(0, 0, cols, 30);
+        for y in [0i16, -1, -40, -150, -170, -185] {
+            let mut buf = ratatui::buffer::Buffer::empty(area);
+            ratatui_image::sliced::SlicedImage::new(&proto, ratatui_image::sliced::SignedPosition { x: 0, y }).render(area, &mut buf);
+            let data = buf[(0, 0)].symbol();
+            let sixel = &data[data.find("\x1bP").expect("a sixel image")..];
+            let bands = sixel.matches('-').count() as u16;
+            assert!(bands > 0 && bands * 6 <= area.height * cell_h, "at {y}: {bands} bands = {} px in a pane of {} px", bands * 6, area.height * cell_h);
+        }
+    }
 }

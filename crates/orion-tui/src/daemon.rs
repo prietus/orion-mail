@@ -138,6 +138,7 @@ pub fn run(cfg: Config, cache: Option<PathBuf>, socket: PathBuf, stop: Arc<Atomi
         subscribers: Vec::new(),
     }));
 
+    let tray_workers = workers.clone();
     {
         let shared = shared.clone();
         std::thread::Builder::new().name("api".into()).spawn(move || {
@@ -150,6 +151,7 @@ pub fn run(cfg: Config, cache: Option<PathBuf>, socket: PathBuf, stop: Arc<Atomi
         })?;
     }
 
+    let tray = if cfg.daemon.tray { start_tray(&cfg, tray_workers) } else { None };
     eprintln!("orion-mail daemon: listening on {}", socket.display());
     while !stop.load(Ordering::Relaxed) {
         let ev = match rx.recv_timeout(Duration::from_millis(300)) {
@@ -157,11 +159,45 @@ pub fn run(cfg: Config, cache: Option<PathBuf>, socket: PathBuf, stop: Arc<Atomi
             Err(RecvTimeoutError::Timeout) => continue,
             Err(RecvTimeoutError::Disconnected) => break,
         };
+        // Counts and errors are what the tray icon shows.
+        let changes_tray = matches!(ev, Event::Mailboxes { .. } | Event::Error { .. } | Event::NewMail { .. });
         handle_event(&cfg, &shared, ev);
+        if let Some(tray) = tray.as_ref().filter(|_| changes_tray) {
+            tray.update(crate::tray::View::of(&shared.lock().expect("daemon state").status()));
+        }
     }
     let _ = std::fs::remove_file(&socket);
     eprintln!("orion-mail daemon: stopped");
     Ok(())
+}
+
+/// The tray icon: a click opens Orion, a middle click syncs. Without a
+/// session bus (a headless machine) the daemon simply runs without it.
+fn start_tray(cfg: &Config, workers: Vec<Sender<Request>>) -> Option<crate::tray::Tray> {
+    let orion = std::env::current_exe().ok().and_then(|p| p.to_str().map(str::to_string)).unwrap_or_else(|| "orion-mail".into());
+    let open = crate::tray::open_command(&cfg.daemon.tray_command, &|var| std::env::var(var).ok(), &crate::on_path, &orion);
+    let actions = crate::tray::Actions {
+        open: Box::new(move || match &open {
+            Some(words) => {
+                let mut cmd = std::process::Command::new(&words[0]);
+                cmd.args(&words[1..]);
+                spawn_detached(cmd);
+            }
+            None => eprintln!("orion-mail daemon: no terminal found to open Orion in: set [daemon] tray_command"),
+        }),
+        sync: Box::new(move || {
+            for w in &workers {
+                let _ = w.send(Request::Refresh);
+            }
+        }),
+    };
+    match crate::tray::start(actions) {
+        Ok(tray) => Some(tray),
+        Err(e) => {
+            eprintln!("orion-mail daemon: no tray icon: {e}");
+            None
+        }
+    }
 }
 
 fn handle_event(cfg: &Config, shared: &Mutex<Shared>, ev: Event) {

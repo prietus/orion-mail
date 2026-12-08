@@ -46,6 +46,35 @@ orion-mail sync                # check for new mail now
 
 ## Status bars
 
+### The tray icon
+
+The daemon puts an icon in the system tray (the StatusNotifierItem protocol),
+so any bar with a tray shows it without configuration: Waybar's `tray`
+module, waymobar, quickshell, KDE Plasma, GNOME with the AppIndicator
+extension, swaybar…
+
+- An envelope; with a dot while there is unread mail in the watched folders,
+  and a warning when an account has an error.
+- The tooltip lists the newest unread messages.
+- A click opens Orion in your terminal; a middle click checks for new mail.
+
+The icon uses your icon theme (`mail-unread-symbolic`, `mail-read-symbolic`),
+so it takes the bar's colours; where the theme has none, Orion's own drawing
+is used.
+
+```toml
+[daemon]
+tray = true                         # false: no tray icon
+tray_command = "foot orion-mail"    # what a click runs
+```
+
+Without `tray_command`, Orion uses `xdg-terminal-exec`, then `$TERMINAL`,
+then the first terminal it finds.
+
+### A module with the unread count
+
+For a count in the bar itself, or a popover of your own:
+
 `orion-mail status --waybar` prints one line of JSON:
 
 ```json

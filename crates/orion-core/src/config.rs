@@ -324,11 +324,15 @@ pub struct DaemonConfig {
     /// variables (ORION_ACCOUNT, ORION_MAILBOX, ORION_COUNT, ORION_FROM,
     /// ORION_SUBJECT, ORION_UNREAD), never interpolated into the command.
     pub on_new_mail: Option<String>,
+    /// Tray icon (StatusNotifierItem) for status bars with a tray.
+    pub tray: bool,
+    /// What a click on the tray icon runs (default: Orion in a terminal).
+    pub tray_command: String,
 }
 
 impl Default for DaemonConfig {
     fn default() -> Self {
-        DaemonConfig { socket: None, notify: true, notify_command: "notify-send".into(), on_new_mail: None }
+        DaemonConfig { socket: None, notify: true, notify_command: "notify-send".into(), on_new_mail: None, tray: true, tray_command: String::new() }
     }
 }
 
@@ -612,6 +616,11 @@ notify_command = "notify-send"
 # Runs on new mail; details come in ORION_ACCOUNT, ORION_MAILBOX, ORION_COUNT,
 # ORION_FROM, ORION_SUBJECT and ORION_UNREAD environment variables.
 # on_new_mail = "paplay /usr/share/sounds/freedesktop/stereo/message.oga"
+# Tray icon for status bars with a tray (waybar, KDE, GNOME with AppIndicator...):
+# unread mail at a glance; click: open Orion, middle click: check for mail.
+tray = true
+# What a click runs (default: Orion in your terminal).
+# tray_command = "foot orion-mail"
 
 # Keys: action = ["key", ...]. Only list the ones you change.
 # Format: "j", "G", "enter", "esc", "tab", "space", "up", "pgdown", "ctrl-d", "alt-x", "f5"

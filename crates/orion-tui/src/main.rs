@@ -12,6 +12,7 @@ mod setup;
 mod snapshot;
 mod theme;
 mod threads;
+mod tray;
 mod ui;
 mod worker;
 

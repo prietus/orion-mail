@@ -22,8 +22,9 @@ every feature, the configuration and key reference, and a FAQ.
   are only fetched when you ask (tracking pixels never).
 - **OpenPGP** through GnuPG: decrypt, verify, sign and encrypt (PGP/MIME),
   YubiKey/OpenPGP cards with a built-in PIN prompt, Autocrypt, keyserver lookup.
-- **Daemon** (`orion-mail daemon`): new-mail notifications, a hook, and a JSON API
-  on a Unix socket for status bars (Waybar and waymobar samples in `contrib/`).
+- **Daemon** (`orion-mail daemon`): new-mail notifications, a tray icon for any
+  status bar with a tray, a hook, and a JSON API on a Unix socket (Waybar and
+  waymobar samples in `contrib/`).
 - **Looks**: Catppuccin themes, Nerd Font icons, three-pane layout; every key
   is configurable.
 

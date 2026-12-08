@@ -71,6 +71,11 @@ pub struct UiConfig {
     /// Colours: "mocha" (default), "macchiato", "frappe", "latte" (the
     /// Catppuccin flavours) or "terminal" (the terminal's own 16 colours).
     pub theme: String,
+    /// The accent of a Catppuccin theme (focus, titles, links): "auto" (the
+    /// desktop's, from ~/.config/theme/accent; mauve if there is none) or one
+    /// of rosewater, flamingo, pink, mauve, red, maroon, peach, yellow,
+    /// green, teal, sky, sapphire, blue, lavender.
+    pub accent: String,
     /// Nerd Font icons (folders, attachments, encryption...); false = plain symbols.
     pub icons: bool,
     /// Message list: "two-line" (sender and date, subject below) or "compact".
@@ -197,6 +202,7 @@ impl Default for UiConfig {
             remote_images: RemoteImages::Ask,
             html_renderer: None,
             theme: "mocha".into(),
+            accent: "auto".into(),
             icons: true,
             list_style: ListStyle::TwoLine,
             layout: LayoutMode::Auto,
@@ -579,6 +585,10 @@ link_markers = true
 avatars = true
 # colours: "mocha", "macchiato", "frappe", "latte" (Catppuccin) or "terminal"
 theme = "mocha"
+# its accent: "auto" (the desktop's, from ~/.config/theme/accent; mauve if
+# there is none) or rosewater, flamingo, pink, mauve, red, maroon, peach,
+# yellow, green, teal, sky, sapphire, blue, lavender
+accent = "auto"
 # Nerd Font icons (needs a Nerd Font or "Symbols Nerd Font" installed)
 icons = true
 # message list: "two-line" or "compact"

@@ -1,7 +1,9 @@
 //! Colours and icons of the interface.
 //!
 //! Themes are the four Catppuccin flavours (catppuccin.com/palette) plus
-//! "terminal", which only uses the terminal's own 16 colours. Icons are Nerd
+//! "terminal", which only uses the terminal's own 16 colours. The accent of
+//! a Catppuccin theme is one of its fourteen colours (`[ui] accent`), which
+//! can follow the desktop's (see [`desktop_accent`]). Icons are Nerd
 //! Font glyphs (Material Design set), with plain fallbacks when
 //! `[ui] icons = false`.
 
@@ -88,6 +90,10 @@ struct Palette {
     red: u32,
     teal: u32,
     sapphire: u32,
+    rosewater: u32,
+    flamingo: u32,
+    maroon: u32,
+    sky: u32,
 }
 
 const MOCHA: Palette = Palette {
@@ -107,6 +113,10 @@ const MOCHA: Palette = Palette {
     red: 0xf38ba8,
     teal: 0x94e2d5,
     sapphire: 0x74c7ec,
+    rosewater: 0xf5e0dc,
+    flamingo: 0xf2cdcd,
+    maroon: 0xeba0ac,
+    sky: 0x89dceb,
 };
 const MACCHIATO: Palette = Palette {
     text: 0xcad3f5,
@@ -125,6 +135,10 @@ const MACCHIATO: Palette = Palette {
     red: 0xed8796,
     teal: 0x8bd5ca,
     sapphire: 0x7dc4e4,
+    rosewater: 0xf4dbd6,
+    flamingo: 0xf0c6c6,
+    maroon: 0xee99a0,
+    sky: 0x91d7e3,
 };
 const FRAPPE: Palette = Palette {
     text: 0xc6d0f5,
@@ -143,6 +157,10 @@ const FRAPPE: Palette = Palette {
     red: 0xe78284,
     teal: 0x81c8be,
     sapphire: 0x85c1dc,
+    rosewater: 0xf2d5cf,
+    flamingo: 0xeebebe,
+    maroon: 0xea999c,
+    sky: 0x99d1db,
 };
 const LATTE: Palette = Palette {
     text: 0x4c4f69,
@@ -161,10 +179,54 @@ const LATTE: Palette = Palette {
     red: 0xd20f39,
     teal: 0x179299,
     sapphire: 0x209fb5,
+    rosewater: 0xdc8a78,
+    flamingo: 0xdd7878,
+    maroon: 0xe64553,
+    sky: 0x04a5e5,
 };
 
 fn rgb(c: u32) -> Color {
     Color::Rgb((c >> 16) as u8, (c >> 8) as u8, c as u8)
+}
+
+/// The names of the accent colours, in the order of the Catppuccin palette.
+pub const ACCENTS: [&str; 14] = [
+    "rosewater", "flamingo", "pink", "mauve", "red", "maroon", "peach", "yellow", "green", "teal", "sky", "sapphire",
+    "blue", "lavender",
+];
+
+impl Palette {
+    fn accent(&self, name: &str) -> Option<u32> {
+        Some(match name {
+            "rosewater" => self.rosewater,
+            "flamingo" => self.flamingo,
+            "pink" => self.pink,
+            "mauve" => self.mauve,
+            "red" => self.red,
+            "maroon" => self.maroon,
+            "peach" => self.peach,
+            "yellow" => self.yellow,
+            "green" => self.green,
+            "teal" => self.teal,
+            "sky" => self.sky,
+            "sapphire" => self.sapphire,
+            "blue" => self.blue,
+            "lavender" => self.lavender,
+            _ => return None,
+        })
+    }
+}
+
+/// The accent of the desktop: the name in `~/.config/theme/accent` (what the
+/// `theme` script of a rivermonad desktop and others like it write), if it
+/// is one of [`ACCENTS`].
+pub fn desktop_accent() -> Option<String> {
+    let config = std::env::var_os("XDG_CONFIG_HOME")
+        .map(std::path::PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config")))?;
+    let name = std::fs::read_to_string(config.join("theme/accent")).ok()?.trim().to_ascii_lowercase();
+    ACCENTS.contains(&name.as_str()).then_some(name)
 }
 
 fn catppuccin(p: Palette) -> Theme {
@@ -189,6 +251,26 @@ fn catppuccin(p: Palette) -> Theme {
 }
 
 impl Theme {
+    /// The theme `name` with its accent changed to `accent`, one of
+    /// [`ACCENTS`]. "terminal" has no accents: it stays as it is. `None` if
+    /// either name is unknown.
+    pub fn with_accent(name: &str, accent: &str) -> Option<Theme> {
+        let palette = match name.to_ascii_lowercase().as_str() {
+            "mocha" | "catppuccin" | "catppuccin-mocha" => MOCHA,
+            "macchiato" | "catppuccin-macchiato" => MACCHIATO,
+            "frappe" | "frappé" | "catppuccin-frappe" => FRAPPE,
+            "latte" | "catppuccin-latte" => LATTE,
+            _ => return ACCENTS.contains(&accent).then(|| Theme::named(name)).flatten(),
+        };
+        let colour = palette.accent(accent)?;
+        // the second accent must not be the same colour
+        let second = if accent == "lavender" { palette.mauve } else { palette.lavender };
+        let mut theme = catppuccin(palette);
+        theme.accent = rgb(colour);
+        theme.accent2 = rgb(second);
+        Some(theme)
+    }
+
     /// The colour of the n-th account (they cycle).
     pub fn account(&self, index: usize) -> Color {
         self.identity[index % self.identity.len()]
@@ -221,16 +303,30 @@ pub fn initials(name: &str, address: &str) -> String {
 static THEME: OnceLock<Theme> = OnceLock::new();
 static ICONS: OnceLock<bool> = OnceLock::new();
 
-/// Sets the theme and icon style once, at startup. Unknown names fall back
-/// to Mocha (the returned warning says so).
-pub fn init(name: &str, icons: bool) -> Option<String> {
-    let (theme, warning) = match Theme::named(name) {
-        Some(t) => (t, None),
-        None => (Theme::named("mocha").expect("built in"), Some(format!("unknown theme \"{name}\": using mocha"))),
+/// Sets the theme, its accent and the icon style once, at startup. `accent`
+/// is one of [`ACCENTS`] or "auto", the desktop's (mauve if it has none).
+/// Unknown names fall back to Mocha and mauve (the returned warnings say so).
+pub fn init(name: &str, accent: &str, icons: bool) -> Vec<String> {
+    let mut warnings = Vec::new();
+    let name = if Theme::named(name).is_some() {
+        name
+    } else {
+        warnings.push(format!("unknown theme \"{name}\": using mocha"));
+        "mocha"
     };
+    let accent = accent.trim().to_ascii_lowercase();
+    let accent = match accent.as_str() {
+        "auto" | "" => desktop_accent().unwrap_or_else(|| "mauve".into()),
+        a if ACCENTS.contains(&a) => accent,
+        _ => {
+            warnings.push(format!("unknown accent \"{accent}\": using mauve"));
+            "mauve".into()
+        }
+    };
+    let theme = Theme::with_accent(name, &accent).or_else(|| Theme::named(name)).expect("checked above");
     let _ = THEME.set(theme);
     let _ = ICONS.set(icons);
-    warning
+    warnings
 }
 
 pub fn theme() -> &'static Theme {
@@ -313,6 +409,19 @@ mod tests {
         }
         assert!(Theme::named("nope").is_none());
         assert_eq!(Theme::named("mocha").unwrap().accent, Color::Rgb(0xcb, 0xa6, 0xf7));
+        // every accent on every flavour, and never the same as the second one
+        for n in ["mocha", "macchiato", "frappe", "latte"] {
+            for a in ACCENTS {
+                let t = Theme::with_accent(n, a).unwrap_or_else(|| panic!("{n} {a}"));
+                assert_ne!(t.accent, t.accent2, "{n} {a}");
+            }
+        }
+        assert_eq!(Theme::with_accent("mocha", "blue").unwrap().accent, Color::Rgb(0x89, 0xb4, 0xfa));
+        assert_eq!(Theme::with_accent("latte", "sky").unwrap().accent, Color::Rgb(0x04, 0xa5, 0xe5));
+        assert_eq!(Theme::with_accent("mocha", "mauve").unwrap().accent, Theme::named("mocha").unwrap().accent);
+        assert!(Theme::with_accent("mocha", "beige").is_none());
+        assert!(Theme::with_accent("nope", "blue").is_none());
+        assert_eq!(Theme::with_accent("terminal", "blue").unwrap().accent, Color::Cyan, "terminal keeps its own");
         let t = Theme::named("mocha").unwrap();
         assert_eq!(t.person("Ana@Example.org"), t.person("ana@example.org "), "stable, case-insensitive");
         assert_ne!(t.account(0), t.account(1));

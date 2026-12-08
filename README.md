@@ -122,7 +122,9 @@ yourself; answering an encrypted message starts with encryption on.
   Recipients without a key are named; `k` looks them up over WKD. Signing with
   a YubiKey asks for its PIN in the status bar.
 - **Look**: Catppuccin themes (`[ui] theme = "mocha" | "macchiato" | "frappe" |
-  "latte"`, or `"terminal"` for the terminal's own 16 colours), Nerd Font icons
+  "latte"`, or `"terminal"` for the terminal's own 16 colours) with the accent
+  you choose (`[ui] accent = "blue"`; by default the desktop's, from
+  `~/.config/theme/accent`, or mauve), Nerd Font icons
   (`[ui] icons = false` for plain symbols), and a two-line message list with
   relative dates (`[ui] list_style = "compact"` for one line per message).
   Colour always means something: each account has its own colour (sidebar,

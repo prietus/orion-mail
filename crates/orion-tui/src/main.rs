@@ -202,7 +202,7 @@ fn main() -> Result<()> {
         let _ = client::NOTIFY_SOCKET.set(socket.clone());
     }
     let (keymap, mut warnings) = Keymap::new(&cfg.keys);
-    warnings.extend(theme::init(&cfg.ui.theme, cfg.ui.icons));
+    warnings.extend(theme::init(&cfg.ui.theme, &cfg.ui.accent, cfg.ui.icons));
 
     let (tx, rx) = mpsc::channel::<Event>();
     let gpg = cfg.pgp.enabled.then(|| orion_crypto::Gpg::from_config(&cfg.pgp));

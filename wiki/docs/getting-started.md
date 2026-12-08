@@ -70,6 +70,7 @@ The file documents every option. Popular ones:
 ```toml
 [ui]
 theme = "mocha"          # mocha, macchiato, frappe, latte, terminal
+accent = "auto"          # the desktop's (~/.config/theme/accent), or mauve, blue, peach...
 layout = "auto"          # three panes when wide
 threads = true           # group conversations
 composer = "builtin"     # or "editor" for $EDITOR

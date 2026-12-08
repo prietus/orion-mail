@@ -303,10 +303,10 @@ pub fn initials(name: &str, address: &str) -> String {
 static THEME: OnceLock<Theme> = OnceLock::new();
 static ICONS: OnceLock<bool> = OnceLock::new();
 
-/// Sets the theme, its accent and the icon style once, at startup. `accent`
-/// is one of [`ACCENTS`] or "auto", the desktop's (mauve if it has none).
-/// Unknown names fall back to Mocha and mauve (the returned warnings say so).
-pub fn init(name: &str, accent: &str, icons: bool) -> Vec<String> {
+/// The theme `name` with `accent`: one of [`ACCENTS`] or "auto", the
+/// desktop's (mauve if it has none). Unknown names fall back to Mocha and
+/// mauve (the returned warnings say so).
+fn resolve(name: &str, accent: &str) -> (Theme, Vec<String>) {
     let mut warnings = Vec::new();
     let name = if Theme::named(name).is_some() {
         name
@@ -323,10 +323,25 @@ pub fn init(name: &str, accent: &str, icons: bool) -> Vec<String> {
             "mauve".into()
         }
     };
-    let theme = Theme::with_accent(name, &accent).or_else(|| Theme::named(name)).expect("checked above");
+    (Theme::with_accent(name, &accent).or_else(|| Theme::named(name)).expect("checked above"), warnings)
+}
+
+/// Sets the theme, its accent and the icon style once, at startup (see
+/// [`resolve`] for the names). Returns warnings about unknown names.
+pub fn init(name: &str, accent: &str, icons: bool) -> Vec<String> {
+    let (theme, warnings) = resolve(name, accent);
     let _ = THEME.set(theme);
     let _ = ICONS.set(icons);
     warnings
+}
+
+/// The accent of that theme as RGB, for what is drawn outside the terminal
+/// (the tray icon). `None` for "terminal", whose colours only it knows.
+pub fn accent_rgb(name: &str, accent: &str) -> Option<[u8; 3]> {
+    match resolve(name, accent).0.accent {
+        Color::Rgb(r, g, b) => Some([r, g, b]),
+        _ => None,
+    }
 }
 
 pub fn theme() -> &'static Theme {

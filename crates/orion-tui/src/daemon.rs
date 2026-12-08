@@ -191,7 +191,14 @@ fn start_tray(cfg: &Config, workers: Vec<Sender<Request>>) -> Option<crate::tray
             }
         }),
     };
-    match crate::tray::start(actions, cfg.daemon.tray_icon == orion_core::config::TrayIcon::Theme) {
+    let icons = match cfg.daemon.tray_icon {
+        orion_core::config::TrayIcon::Theme => crate::tray::Icons::Theme,
+        orion_core::config::TrayIcon::Orion => {
+            let cache = dirs::cache_dir().map(|d| d.join("orion-mail"));
+            crate::tray::Icons::own(crate::theme::accent_rgb(&cfg.ui.theme, &cfg.ui.accent).unwrap_or(crate::tray::MAUVE), cache.as_deref())
+        }
+    };
+    match crate::tray::start(actions, icons) {
         Ok(tray) => Some(tray),
         Err(e) => {
             eprintln!("orion-mail daemon: no tray icon: {e}");

@@ -3,9 +3,12 @@
 //! swaybar…). The icon tells whether there is unread mail, the tooltip lists
 //! the newest messages, a click opens Orion and a middle click syncs.
 //!
-//! The icon is Orion's own drawing (a pixmap) by default. Symbolic theme
-//! icons (`mail-unread-symbolic`…) are black unless the bar recolours them,
-//! and many do not (black on a dark bar): they are opt-in, `tray_icon = "theme"`.
+//! The icon is Orion's own: a filled envelope in the accent colour while
+//! there is unread mail, grey otherwise. It is offered as SVG files (written
+//! to the cache and found through `IconThemePath`) and, for bars that only
+//! take pixels, as pixmaps drawn from the same shapes. Symbolic theme icons
+//! (`mail-unread-symbolic`…) are black unless the bar recolours them, and many
+//! do not: they are opt-in, `tray_icon = "theme"`.
 
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
@@ -69,13 +72,54 @@ enum Kind {
 }
 
 impl Kind {
-    fn icon_name(self) -> &'static str {
+    /// The icon in the icon theme (symbolic: the bar gives it its colour).
+    fn theme_icon(self) -> &'static str {
         match self {
             Kind::Idle => "mail-read-symbolic",
             Kind::Unread => "mail-unread-symbolic",
             Kind::Error => "dialog-warning-symbolic",
         }
     }
+
+    /// Orion's own icon, as written by [`write_icons`].
+    fn own_icon(self) -> &'static str {
+        match self {
+            Kind::Idle => "orion-mail",
+            Kind::Unread => "orion-mail-unread",
+            Kind::Error => "orion-mail-error",
+        }
+    }
+}
+
+/// Which icon the item offers.
+pub enum Icons {
+    /// Orion's own, with this accent (RGB). `dir`: where its SVGs are, if
+    /// they could be written; without it only the pixmaps are offered.
+    Own { accent: [u8; 3], dir: Option<String> },
+    /// The icon theme's symbolic mail icons.
+    Theme,
+}
+
+impl Icons {
+    /// Orion's icons with `accent`, their SVGs written under `cache`.
+    pub fn own(accent: [u8; 3], cache: Option<&std::path::Path>) -> Icons {
+        let dir = cache.and_then(|c| write_icons(&c.join("icons"), accent).ok());
+        Icons::Own { accent, dir }
+    }
+}
+
+/// Writes the three SVGs where a bar finds them by name: in `dir` itself and
+/// as a hicolor theme inside it. Returns `dir` as `IconThemePath` wants it.
+fn write_icons(dir: &std::path::Path, accent: [u8; 3]) -> std::io::Result<String> {
+    let themed = dir.join("hicolor/scalable/status");
+    std::fs::create_dir_all(&themed)?;
+    for kind in [Kind::Idle, Kind::Unread, Kind::Error] {
+        let svg = svg(kind, accent);
+        let file = format!("{}.svg", kind.own_icon());
+        std::fs::write(dir.join(&file), &svg)?;
+        std::fs::write(themed.join(&file), &svg)?;
+    }
+    dir.to_str().map(str::to_string).ok_or_else(|| std::io::Error::other("the cache path is not UTF-8"))
 }
 
 type Pixmaps = Vec<(i32, i32, Vec<u8>)>;
@@ -90,8 +134,7 @@ pub struct Actions {
 
 struct Item {
     view: Arc<Mutex<View>>,
-    /// Offer the theme's icon names too (bars prefer them to the pixmap).
-    themed: bool,
+    icons: Icons,
     actions: Actions,
 }
 
@@ -119,19 +162,28 @@ impl Item {
     }
     #[zbus(property)]
     fn icon_theme_path(&self) -> &str {
-        ""
+        match &self.icons {
+            Icons::Own { dir: Some(dir), .. } => dir,
+            _ => "",
+        }
     }
     #[zbus(property)]
     fn icon_name(&self) -> String {
-        if !self.themed {
-            return String::new();
+        let kind = self.view.lock().expect("tray view").kind();
+        match &self.icons {
+            Icons::Theme => kind.theme_icon().into(),
+            Icons::Own { dir: Some(_), .. } => kind.own_icon().into(),
+            Icons::Own { dir: None, .. } => String::new(),
         }
-        self.view.lock().expect("tray view").kind().icon_name().into()
     }
     #[zbus(property)]
     fn icon_pixmap(&self) -> Pixmaps {
         let kind = self.view.lock().expect("tray view").kind();
-        [22, 32, 48].into_iter().map(|size| (size as i32, size as i32, draw(kind, size))).collect()
+        let accent = match &self.icons {
+            Icons::Own { accent, .. } => *accent,
+            Icons::Theme => MAUVE,
+        };
+        [22, 32, 48, 64].into_iter().map(|size| (size as i32, size as i32, draw(kind, accent, size))).collect()
     }
     #[zbus(property)]
     fn overlay_icon_name(&self) -> &str {
@@ -181,10 +233,10 @@ impl Tray {
 
 /// Puts the icon on the session bus. Fails when there is no session bus; a
 /// missing tray is not an error (the icon appears when a bar with one starts).
-pub fn start(actions: Actions, themed: bool) -> zbus::Result<Tray> {
+pub fn start(actions: Actions, icons: Icons) -> zbus::Result<Tray> {
     let view = Arc::new(Mutex::new(View::default()));
     let name = format!("org.kde.StatusNotifierItem-{}-1", std::process::id());
-    let conn = connection::Builder::session()?.name(name.as_str())?.serve_at(ITEM_PATH, Item { view: view.clone(), themed, actions })?.build()?;
+    let conn = connection::Builder::session()?.name(name.as_str())?.serve_at(ITEM_PATH, Item { view: view.clone(), icons, actions })?.build()?;
     let (tx, rx) = mpsc::channel();
     std::thread::Builder::new().name("tray".into()).spawn(move || serve(conn, name, view, rx)).map_err(|e| zbus::Error::Failure(e.to_string()))?;
     Ok(Tray { updates: tx })
@@ -231,44 +283,107 @@ fn watcher_owner(conn: &Connection) -> Option<String> {
     reply.body().deserialize::<String>().ok()
 }
 
-// ---------------------------------------------------------------- the pixmap
+// ------------------------------------------------------------------ the icon
 
-/// The fallback icon: an envelope, with a dot when there is unread mail (red
-/// when an account has an error). ARGB32 in network byte order, as the
-/// protocol wants it.
-fn draw(kind: Kind, size: u32) -> Vec<u8> {
-    // A light grey that reads on dark bars and, being mid-tone, on light ones.
-    const INK: [f32; 3] = [0.78, 0.80, 0.86];
-    let dot = match kind {
-        Kind::Idle => None,
-        Kind::Unread => Some([0.98, 0.70, 0.53]),
-        Kind::Error => Some([0.95, 0.55, 0.66]),
+/// The default accent (Catppuccin Mocha's mauve).
+pub const MAUVE: [u8; 3] = [0xcb, 0xa6, 0xf7];
+
+/// The icon, on a 64 × 64 canvas: a filled envelope (a rounded box and the
+/// line of its flap) and, with unread mail or an error, a badge in the corner.
+mod shape {
+    pub const SIZE: f32 = 64.0;
+    /// The box: left, top, right, bottom, corner radius.
+    pub const BOX: (f32, f32, f32, f32, f32) = (5.0, 13.0, 59.0, 53.0, 8.0);
+    /// The flap: a line from the top corners down to the middle.
+    pub const FLAP: [(f32, f32); 3] = [(11.0, 20.0), (32.0, 37.0), (53.0, 20.0)];
+    pub const FLAP_WIDTH: f32 = 4.5;
+    /// The badge: centre and radius, and the clear ring around it.
+    pub const BADGE: ((f32, f32), f32) = ((50.0, 15.0), 10.5);
+    pub const BADGE_GAP: f32 = 3.5;
+}
+
+struct Colours {
+    body: [u8; 3],
+    flap: [u8; 3],
+    badge: Option<[u8; 3]>,
+}
+
+/// Grey while there is nothing new; the accent, and a badge, with unread
+/// mail; grey with a red badge when an account has an error.
+fn colours(kind: Kind, accent: [u8; 3]) -> Colours {
+    const GREY: [u8; 3] = [0xa6, 0xad, 0xc8];
+    const DARK: [u8; 3] = [0x31, 0x32, 0x44];
+    match kind {
+        Kind::Idle => Colours { body: GREY, flap: DARK, badge: None },
+        Kind::Unread => Colours { body: accent, flap: DARK, badge: Some([0xfa, 0xb3, 0x87]) },
+        Kind::Error => Colours { body: GREY, flap: DARK, badge: Some([0xf3, 0x8b, 0xa8]) },
+    }
+}
+
+/// The icon as SVG.
+fn svg(kind: Kind, accent: [u8; 3]) -> String {
+    use shape::*;
+    let c = colours(kind, accent);
+    let hex = |c: [u8; 3]| format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2]);
+    let (l, t, r, b, radius) = BOX;
+    let [f0, f1, f2] = FLAP;
+    let ((bx, by), br) = BADGE;
+    let envelope = format!(
+        r#"<rect x="{l}" y="{t}" width="{}" height="{}" rx="{radius}" fill="{}"/><path d="M{} {}L{} {}L{} {}" fill="none" stroke="{}" stroke-width="{FLAP_WIDTH}" stroke-linecap="round" stroke-linejoin="round"/>"#,
+        r - l,
+        b - t,
+        hex(c.body),
+        f0.0,
+        f0.1,
+        f1.0,
+        f1.1,
+        f2.0,
+        f2.1,
+        hex(c.flap)
+    );
+    let body = match c.badge {
+        None => envelope,
+        // The envelope with a hole for the badge and the ring around it.
+        Some(badge) => format!(
+            r#"<mask id="m"><rect width="{SIZE}" height="{SIZE}" fill="white"/><circle cx="{bx}" cy="{by}" r="{}" fill="black"/></mask><g mask="url(#m)">{envelope}</g><circle cx="{bx}" cy="{by}" r="{br}" fill="{}"/>"#,
+            br + BADGE_GAP,
+            hex(badge)
+        ),
     };
-    let s = size as f32;
-    let stroke = (s / 14.0).max(1.2);
-    // The envelope: a box and its flap, in units of the icon size.
-    let (l, r, t, b) = (0.10 * s, 0.90 * s, 0.24 * s, 0.78 * s);
-    let mid = ((l + r) / 2.0, 0.56 * s);
-    let segments = [((l, t), (r, t)), ((r, t), (r, b)), ((r, b), (l, b)), ((l, b), (l, t)), ((l, t), mid), (mid, (r, t))];
-    let (dot_c, dot_r) = ((0.78 * s, 0.26 * s), 0.20 * s);
+    format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{SIZE}" height="{SIZE}" viewBox="0 0 {SIZE} {SIZE}">{body}</svg>"#)
+}
+
+/// The same icon as pixels, `size` × `size`: ARGB32 in network byte order,
+/// as the protocol wants it.
+fn draw(kind: Kind, accent: [u8; 3], size: u32) -> Vec<u8> {
+    use shape::*;
+    let c = colours(kind, accent);
+    let k = size as f32 / SIZE;
+    let (l, t, r, b, radius) = BOX;
+    let (centre, half) = (((l + r) / 2.0 * k, (t + b) / 2.0 * k), ((r - l) / 2.0 * k, (b - t) / 2.0 * k));
+    let flap = FLAP.map(|(x, y)| (x * k, y * k));
+    let ((bx, by), br) = BADGE;
     let mut out = Vec::with_capacity((size * size * 4) as usize);
     for y in 0..size {
         for x in 0..size {
             let p = (x as f32 + 0.5, y as f32 + 0.5);
-            let d = segments.iter().map(|&(a, b)| distance(p, a, b)).fold(f32::MAX, f32::min);
-            let mut alpha = (stroke / 2.0 + 0.5 - d).clamp(0.0, 1.0);
-            let mut rgb = INK;
-            if let Some(color) = dot {
-                let dd = ((p.0 - dot_c.0).powi(2) + (p.1 - dot_c.1).powi(2)).sqrt();
-                // A gap around the dot, so it stands out from the envelope.
-                alpha *= (dd - dot_r - stroke * 0.5).clamp(0.0, 1.0);
-                let a = (dot_r + 0.5 - dd).clamp(0.0, 1.0);
+            // The rounded box, then the flap line over it.
+            let q = ((p.0 - centre.0).abs() - (half.0 - radius * k), (p.1 - centre.1).abs() - (half.1 - radius * k));
+            let outside = (q.0.max(0.0).powi(2) + q.1.max(0.0).powi(2)).sqrt() + q.0.max(q.1).min(0.0) - radius * k;
+            let mut alpha = (0.5 - outside).clamp(0.0, 1.0);
+            let line = distance(p, flap[0], flap[1]).min(distance(p, flap[1], flap[2]));
+            let on_line = (FLAP_WIDTH * k / 2.0 + 0.5 - line).clamp(0.0, 1.0);
+            let mut rgb = [0, 1, 2].map(|i| c.body[i] as f32 * (1.0 - on_line) + c.flap[i] as f32 * on_line);
+            if let Some(badge) = c.badge {
+                let from_badge = ((p.0 - bx * k).powi(2) + (p.1 - by * k).powi(2)).sqrt();
+                alpha *= (from_badge - (br + BADGE_GAP) * k + 0.5).clamp(0.0, 1.0);
+                let a = (br * k + 0.5 - from_badge).clamp(0.0, 1.0);
                 if a > 0.0 {
-                    (rgb, alpha) = (color, a);
+                    (rgb, alpha) = (badge.map(f32::from), a);
                 }
             }
             out.push((alpha * 255.0) as u8);
-            out.extend(rgb.map(|c| (c * 255.0) as u8));
+            out.extend(rgb.map(|c| c as u8));
         }
     }
     out
@@ -330,19 +445,37 @@ mod tests {
 
     #[test]
     fn pixmaps() {
-        for size in [22u32, 32, 48] {
-            let idle = draw(Kind::Idle, size);
+        for size in [22u32, 32, 48, 64] {
+            let idle = draw(Kind::Idle, MAUVE, size);
             assert_eq!(idle.len(), (size * size * 4) as usize);
-            let alpha = |img: &[u8], x: u32, y: u32| img[((y * size + x) * 4) as usize];
-            assert_eq!(alpha(&idle, 0, 0), 0, "transparent corner");
-            assert!(alpha(&idle, size / 2, (size as f32 * 0.24) as u32) > 128, "the top edge of the envelope is drawn");
-            // The unread dot: opaque and coloured where the idle icon is empty.
-            let unread = draw(Kind::Unread, size);
-            let (x, y) = ((size as f32 * 0.78) as u32, (size as f32 * 0.14) as u32);
-            assert_eq!(alpha(&idle, x, y), 0);
-            assert_eq!(alpha(&unread, x, y), 255);
-            assert_ne!(draw(Kind::Error, size), unread);
+            let at = |img: &[u8], fx: f32, fy: f32| {
+                let i = (((size as f32 * fy) as u32 * size + (size as f32 * fx) as u32) * 4) as usize;
+                [img[i], img[i + 1], img[i + 2], img[i + 3]]
+            };
+            assert_eq!(at(&idle, 0.0, 0.0)[0], 0, "transparent corner");
+            assert_eq!(at(&idle, 0.5, 0.7), [255, 0xa6, 0xad, 0xc8], "a filled, grey envelope");
+            // Unread: the accent, and the badge where the idle icon has its corner.
+            let unread = draw(Kind::Unread, [1, 2, 3], size);
+            assert_eq!(at(&unread, 0.5, 0.7), [255, 1, 2, 3]);
+            assert_eq!(at(&unread, 0.78, 0.23), [255, 0xfa, 0xb3, 0x87]);
+            assert_eq!(at(&draw(Kind::Error, MAUVE, size), 0.78, 0.23), [255, 0xf3, 0x8b, 0xa8]);
         }
+    }
+
+    #[test]
+    fn svg_icons_are_written_where_bars_look() {
+        let dir = tempfile::Builder::new().prefix("orion-tray-").tempdir().unwrap();
+        let Icons::Own { dir: Some(path), .. } = Icons::own([0x89, 0xb4, 0xfa], Some(dir.path())) else { panic!("icons not written") };
+        assert_eq!(std::path::Path::new(&path), dir.path().join("icons"));
+        for name in ["orion-mail", "orion-mail-unread", "orion-mail-error"] {
+            let flat = std::fs::read_to_string(dir.path().join(format!("icons/{name}.svg"))).unwrap();
+            assert_eq!(flat, std::fs::read_to_string(dir.path().join(format!("icons/hicolor/scalable/status/{name}.svg"))).unwrap());
+            assert!(flat.starts_with("<svg xmlns") && flat.ends_with("</svg>"));
+            assert_eq!(flat.contains("#89b4fa"), name == "orion-mail-unread", "{name}: the accent only with unread mail");
+            assert_eq!(flat.contains("<mask"), name != "orion-mail", "{name}: a badge");
+        }
+        // Nowhere to write: pixmaps only.
+        assert!(matches!(Icons::own(MAUVE, None), Icons::Own { dir: None, .. }));
     }
 
     #[test]
@@ -369,7 +502,7 @@ mod tests {
         };
         let (opened, synced) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
         let (o, s) = (opened.clone(), synced.clone());
-        let tray = start(Actions { open: Box::new(move || { o.fetch_add(1, Ordering::SeqCst); }), sync: Box::new(move || { s.fetch_add(1, Ordering::SeqCst); }) }, true).unwrap();
+        let tray = start(Actions { open: Box::new(move || { o.fetch_add(1, Ordering::SeqCst); }), sync: Box::new(move || { s.fetch_add(1, Ordering::SeqCst); }) }, Icons::Theme).unwrap();
         let name = format!("org.kde.StatusNotifierItem-{}-1", std::process::id());
         let item = zbus::blocking::Proxy::new(&client, name.as_str(), ITEM_PATH, ITEM_IFACE).unwrap();
         assert_eq!(item.get_property::<String>("IconName").unwrap(), "mail-read-symbolic");
@@ -395,7 +528,7 @@ mod tests {
         let (_, _, title, text): (String, Pixmaps, String, String) = fresh.get_property("ToolTip").unwrap();
         assert_eq!((title.as_str(), text.as_str()), ("Orion · 2 unread messages", "Hello — Ana · work/INBOX"));
         let pixmaps: Pixmaps = fresh.get_property("IconPixmap").unwrap();
-        assert_eq!(pixmaps.iter().map(|p| p.0).collect::<Vec<_>>(), [22, 32, 48]);
+        assert_eq!(pixmaps.iter().map(|p| p.0).collect::<Vec<_>>(), [22, 32, 48, 64]);
 
         // With a tray running (a bar), the item is registered in it.
         if watcher_owner(&client).is_some() {
@@ -415,10 +548,12 @@ mod tests {
     fn tray_png() {
         let Ok(dir) = std::env::var("ORION_TRAY_PNG") else { return };
         for (kind, name) in [(Kind::Idle, "idle"), (Kind::Unread, "unread"), (Kind::Error, "error")] {
-            let size = 96;
-            let argb = draw(kind, size);
-            let rgba: Vec<u8> = argb.chunks(4).flat_map(|p| [p[1], p[2], p[3], p[0]]).collect();
-            image::RgbaImage::from_raw(size, size, rgba).unwrap().save(format!("{dir}/{name}.png")).unwrap();
+            std::fs::write(format!("{dir}/{name}.svg"), svg(kind, MAUVE)).unwrap();
+            for size in [22, 96] {
+                let argb = draw(kind, MAUVE, size);
+                let rgba: Vec<u8> = argb.chunks(4).flat_map(|p| [p[1], p[2], p[3], p[0]]).collect();
+                image::RgbaImage::from_raw(size, size, rgba).unwrap().save(format!("{dir}/{name}-{size}.png")).unwrap();
+            }
         }
     }
 }

@@ -53,12 +53,13 @@ so any bar with a tray shows it without configuration: Waybar's `tray`
 module, waymobar, quickshell, KDE Plasma, GNOME with the AppIndicator
 extension, swaybar…
 
-- An envelope; with a dot while there is unread mail in the watched folders,
-  and a warning when an account has an error.
+- An envelope: coloured and with a dot while there is unread mail in the
+  watched folders, and with a red dot when an account has an error.
 - The tooltip lists the newest unread messages.
 - A click opens Orion in your terminal; a middle click checks for new mail.
 
-The icon is Orion's own drawing, light, made for dark bars. With
+The icon is Orion's own (an SVG): a grey envelope, which takes the accent of
+your theme (`[ui] accent`) while there is unread mail. With
 `tray_icon = "theme"` it uses your icon theme's symbolic icons
 (`mail-unread-symbolic`, `mail-read-symbolic`) instead: right for bars that
 recolour them to match (Waybar), black on bars that do not.

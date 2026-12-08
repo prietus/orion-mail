@@ -338,7 +338,7 @@ pub struct DaemonConfig {
     pub tray_icon: TrayIcon,
 }
 
-/// The tray icon: Orion's own drawing (light, for dark bars), or the icon
+/// The tray icon: Orion's own (an envelope in the accent colour), or the icon
 /// theme's symbolic mail icons (for bars that recolour them, like Waybar).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -643,7 +643,7 @@ notify_command = "notify-send"
 tray = true
 # What a click runs (default: Orion in your terminal).
 # tray_command = "foot orion-mail"
-# The icon: "orion" (Orion's own, light: for dark bars) or "theme" (your icon
+# The icon: "orion" (Orion's own, in the accent of [ui]) or "theme" (your icon
 # theme's symbolic mail icons, for bars that recolour them, like Waybar).
 tray_icon = "orion"
 

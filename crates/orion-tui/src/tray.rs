@@ -3,9 +3,9 @@
 //! swaybar…). The icon tells whether there is unread mail, the tooltip lists
 //! the newest messages, a click opens Orion and a middle click syncs.
 //!
-//! The icon is given twice: as theme icon names (`mail-unread-symbolic`…,
-//! which the bar recolours to match itself) and as a drawn pixmap for bars or
-//! themes that do not have them.
+//! The icon is Orion's own drawing (a pixmap) by default. Symbolic theme
+//! icons (`mail-unread-symbolic`…) are black unless the bar recolours them,
+//! and many do not (black on a dark bar): they are opt-in, `tray_icon = "theme"`.
 
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
@@ -90,6 +90,8 @@ pub struct Actions {
 
 struct Item {
     view: Arc<Mutex<View>>,
+    /// Offer the theme's icon names too (bars prefer them to the pixmap).
+    themed: bool,
     actions: Actions,
 }
 
@@ -121,6 +123,9 @@ impl Item {
     }
     #[zbus(property)]
     fn icon_name(&self) -> String {
+        if !self.themed {
+            return String::new();
+        }
         self.view.lock().expect("tray view").kind().icon_name().into()
     }
     #[zbus(property)]
@@ -176,10 +181,10 @@ impl Tray {
 
 /// Puts the icon on the session bus. Fails when there is no session bus; a
 /// missing tray is not an error (the icon appears when a bar with one starts).
-pub fn start(actions: Actions) -> zbus::Result<Tray> {
+pub fn start(actions: Actions, themed: bool) -> zbus::Result<Tray> {
     let view = Arc::new(Mutex::new(View::default()));
     let name = format!("org.kde.StatusNotifierItem-{}-1", std::process::id());
-    let conn = connection::Builder::session()?.name(name.as_str())?.serve_at(ITEM_PATH, Item { view: view.clone(), actions })?.build()?;
+    let conn = connection::Builder::session()?.name(name.as_str())?.serve_at(ITEM_PATH, Item { view: view.clone(), themed, actions })?.build()?;
     let (tx, rx) = mpsc::channel();
     std::thread::Builder::new().name("tray".into()).spawn(move || serve(conn, name, view, rx)).map_err(|e| zbus::Error::Failure(e.to_string()))?;
     Ok(Tray { updates: tx })
@@ -364,7 +369,7 @@ mod tests {
         };
         let (opened, synced) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
         let (o, s) = (opened.clone(), synced.clone());
-        let tray = start(Actions { open: Box::new(move || { o.fetch_add(1, Ordering::SeqCst); }), sync: Box::new(move || { s.fetch_add(1, Ordering::SeqCst); }) }).unwrap();
+        let tray = start(Actions { open: Box::new(move || { o.fetch_add(1, Ordering::SeqCst); }), sync: Box::new(move || { s.fetch_add(1, Ordering::SeqCst); }) }, true).unwrap();
         let name = format!("org.kde.StatusNotifierItem-{}-1", std::process::id());
         let item = zbus::blocking::Proxy::new(&client, name.as_str(), ITEM_PATH, ITEM_IFACE).unwrap();
         assert_eq!(item.get_property::<String>("IconName").unwrap(), "mail-read-symbolic");

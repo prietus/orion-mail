@@ -328,11 +328,23 @@ pub struct DaemonConfig {
     pub tray: bool,
     /// What a click on the tray icon runs (default: Orion in a terminal).
     pub tray_command: String,
+    /// Which icon the tray shows.
+    pub tray_icon: TrayIcon,
+}
+
+/// The tray icon: Orion's own drawing (light, for dark bars), or the icon
+/// theme's symbolic mail icons (for bars that recolour them, like Waybar).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TrayIcon {
+    #[default]
+    Orion,
+    Theme,
 }
 
 impl Default for DaemonConfig {
     fn default() -> Self {
-        DaemonConfig { socket: None, notify: true, notify_command: "notify-send".into(), on_new_mail: None, tray: true, tray_command: String::new() }
+        DaemonConfig { socket: None, notify: true, notify_command: "notify-send".into(), on_new_mail: None, tray: true, tray_command: String::new(), tray_icon: TrayIcon::Orion }
     }
 }
 
@@ -621,6 +633,9 @@ notify_command = "notify-send"
 tray = true
 # What a click runs (default: Orion in your terminal).
 # tray_command = "foot orion-mail"
+# The icon: "orion" (Orion's own, light: for dark bars) or "theme" (your icon
+# theme's symbolic mail icons, for bars that recolour them, like Waybar).
+tray_icon = "orion"
 
 # Keys: action = ["key", ...]. Only list the ones you change.
 # Format: "j", "G", "enter", "esc", "tab", "space", "up", "pgdown", "ctrl-d", "alt-x", "f5"

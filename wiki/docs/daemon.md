@@ -58,14 +58,16 @@ extension, swaybar…
 - The tooltip lists the newest unread messages.
 - A click opens Orion in your terminal; a middle click checks for new mail.
 
-The icon uses your icon theme (`mail-unread-symbolic`, `mail-read-symbolic`),
-so it takes the bar's colours; where the theme has none, Orion's own drawing
-is used.
+The icon is Orion's own drawing, light, made for dark bars. With
+`tray_icon = "theme"` it uses your icon theme's symbolic icons
+(`mail-unread-symbolic`, `mail-read-symbolic`) instead: right for bars that
+recolour them to match (Waybar), black on bars that do not.
 
 ```toml
 [daemon]
 tray = true                         # false: no tray icon
 tray_command = "foot orion-mail"    # what a click runs
+tray_icon = "orion"                 # or "theme"
 ```
 
 Without `tray_command`, Orion uses `xdg-terminal-exec`, then `$TERMINAL`,

@@ -51,6 +51,12 @@ Sent, for conversations): about a minute for 8,000 messages on Outlook,
 which also throttles fast clients. Afterwards only changes are fetched, and
 Orion starts instantly from its cache.
 
+### "no secret key for … in your GnuPG keyring"
+
+Orion signs with the key of your From address and gpg has no secret key for
+it. Import it (`gpg --import key.asc`), plug in the card that holds it, or
+set `pgp_key` in that account to the key you want to sign with.
+
 ### "invalid signer" / "the connected YubiKey holds the key of …"
 
 The card plugged in does not hold the key of your From address. Plug in the

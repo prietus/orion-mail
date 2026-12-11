@@ -4,6 +4,20 @@ Orion uses your **GnuPG** setup (through `gpg --status-fd`), so it works with
 the keys you already have — on disk or on a **YubiKey**, Nitrokey or any
 OpenPGP card through `scdaemon`.
 
+## Your key
+
+There is nothing to point Orion at: it signs and decrypts with the secret
+keys in your GnuPG keyring (`gpg --list-secret-keys`), like mutt does.
+
+- **A key on disk**: if it is not in the keyring yet, `gpg --import
+  key.asc` once. Orion asks for its passphrase in the status bar when gpg
+  needs it.
+- **A key on a YubiKey** or another OpenPGP card: plug it in; Orion asks for
+  its PIN the same way.
+- Orion signs with the key of your From address. `pgp_key` in an account
+  picks another one (fingerprint, key id or address).
+- `[pgp] homedir` uses another GnuPG directory than `~/.gnupg`.
+
 ## Reading
 
 ![An encrypted and signed message, decrypted with a YubiKey](img/reader.png)
@@ -11,10 +25,11 @@ OpenPGP card through `scdaemon`.
 - PGP/MIME (RFC 3156) signed and encrypted messages, protected subjects, and
   inline PGP (`BEGIN PGP MESSAGE`).
 - When an encrypted message is opened, Orion tries to decrypt it at once. If
-  the card's PIN is cached (a YubiKey keeps it while plugged in), it just
-  works; otherwise Orion asks for the PIN **in its own status bar**, masked,
-  and hands it to gpg — no pinentry window breaking the terminal.
-- In the three-pane preview, encrypted messages do not ask for the PIN;
+  the passphrase or the card's PIN is cached (gpg-agent remembers a
+  passphrase for a while; a YubiKey keeps its PIN while plugged in), it just
+  works; otherwise Orion asks for it **in its own status bar**, masked, and
+  hands it to gpg — no pinentry window breaking the terminal.
+- In the three-pane preview, encrypted messages do not ask for it;
   `Enter` into the message does.
 - Signatures show as valid / tampered / unknown key / expired / revoked, with
   the trust level.
@@ -25,7 +40,7 @@ OpenPGP card through `scdaemon`.
 
 Orion explains what went wrong instead of a bare "decryption failed":
 
-- wrong PIN (with the attempts left), blocked PIN;
+- wrong passphrase, wrong PIN (with the attempts left), blocked PIN;
 - the card is not plugged in — "plug in YubiKey #12345678 and press Enter";
 - **the wrong card is plugged in** — which key the message needs, on which
   card, and whose key the connected card holds;

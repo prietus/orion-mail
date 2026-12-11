@@ -329,14 +329,17 @@ Orion lays out HTML itself (no w3m or lynx). It supports:
 
 ### OpenPGP and YubiKey
 
-Orion uses `gpg` (its `--status-fd` interface), so it works with your GnuPG
-setup and with keys on a YubiKey/Nitrokey through scdaemon.
+Orion uses `gpg` (its `--status-fd` interface), so it works with the secret
+keys of your GnuPG keyring, like mutt does: keys on disk (it asks for the
+passphrase) and keys on a YubiKey/Nitrokey through scdaemon (it asks for the
+PIN). Nothing to configure; `pgp_key` in an account picks a key other than
+the one of your From address.
 
 - Encrypted and signed PGP/MIME (RFC 3156), protected headers (inner
   subject) and inline PGP (`BEGIN PGP MESSAGE` / `SIGNED MESSAGE`).
 - When an encrypted message is opened, decryption is attempted without
-  asking: if the PIN is cached (the YubiKey keeps it while plugged in) it just
-  works. Otherwise Orion asks for the PIN in its status bar (masked) and hands
+  asking: if the passphrase or PIN is cached (the YubiKey keeps it while
+  plugged in) it just works. Otherwise Orion asks for it in its status bar (masked) and hands
   it to gpg via *loopback*, so no terminal pinentry breaks the screen. With
   `pinentry = "agent"` gpg-agent's pinentry asks instead (only use it with a
   graphical one).

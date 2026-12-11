@@ -410,7 +410,9 @@ impl Worker {
                             owner.unwrap_or_else(|| "another identity (its public key is not in the keyring)".into())
                         )
                     }
-                    None => format!("no secret key for {signer} on this machine: plug in the YubiKey that holds it (or set `pgp_key` for this account)"),
+                    None => format!(
+                        "no secret key for {signer} in your GnuPG keyring: import it (`gpg --import`) or plug in the card that holds it, or set `pgp_key` for this account to the key to sign with"
+                    ),
                 }));
             }
         }

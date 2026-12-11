@@ -612,10 +612,10 @@ open_command = "xdg-open"
 enabled = true
 gpg = "gpg"
 # homedir = "~/.gnupg"
-# orion: Orion asks for the YubiKey PIN / passphrase
+# orion: Orion asks for the key's passphrase (or the PIN of a YubiKey)
 # agent: gpg-agent's pinentry asks (use only with a graphical pinentry)
 pinentry = "orion"
-# maximum seconds per operation (includes waiting for you to touch the YubiKey)
+# maximum seconds per operation (includes waiting for you to touch a YubiKey)
 timeout = 60
 # where missing keys are looked up after WKD (keys.openpgp.org verifies addresses)
 keyservers = ["hkps://keys.openpgp.org"]

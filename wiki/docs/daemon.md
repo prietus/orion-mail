@@ -122,7 +122,7 @@ notification: paste it where it was asked for, without opening the mail.
 ```toml
 [daemon]
 copy_codes = true
-# copy_command = "wl-copy --paste-once"   # default: wl-copy, else xclip or xsel
+# copy_command = "wl-copy --sensitive"   # default: wl-copy, else xclip or xsel
 ```
 
 - Only messages that talk about verification, with the code next to a word
@@ -130,8 +130,10 @@ copy_codes = true
 - The message is read for it, but stays unread. Encrypted mail is not
   opened, and only the newest messages of a sync are looked at.
 - The code is handed to the clipboard program on its standard input.
-  Clipboard managers keep a history: `wl-copy --paste-once` forgets the code
-  after the first paste.
+  Clipboard managers keep a history: `wl-copy --sensitive` (wl-clipboard 2.3)
+  marks the code so that they skip it (cliphist does). Do not use
+  `--paste-once` with a clipboard manager: it takes the only paste and the
+  clipboard is empty when you get to it.
 - It is also an event of the API (`{"event":"code",…}`), for your own scripts.
 
 ## The hook

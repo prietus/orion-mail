@@ -657,7 +657,8 @@ tray_icon = "orion"
 copy_codes = false
 # The clipboard program (the code arrives on its standard input). Default:
 # wl-copy on Wayland, else xclip or xsel.
-# copy_command = "wl-copy --paste-once"
+# "--sensitive" keeps the code out of a clipboard manager's history.
+# copy_command = "wl-copy --sensitive"
 
 # Keys: action = ["key", ...]. Only list the ones you change.
 # Format: "j", "G", "enter", "esc", "tab", "space", "up", "pgdown", "ctrl-d", "alt-x", "f5"

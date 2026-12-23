@@ -336,6 +336,12 @@ pub struct DaemonConfig {
     pub tray_command: String,
     /// Which icon the tray shows.
     pub tray_icon: TrayIcon,
+    /// Copy the verification code of new mail ("your code is 123456") to
+    /// the clipboard, and show it in the notification.
+    pub copy_codes: bool,
+    /// Clipboard program: receives the code on its standard input. Default:
+    /// wl-copy on Wayland, else xclip or xsel.
+    pub copy_command: String,
 }
 
 /// The tray icon: Orion's own (an envelope in the accent colour), or the icon
@@ -350,7 +356,7 @@ pub enum TrayIcon {
 
 impl Default for DaemonConfig {
     fn default() -> Self {
-        DaemonConfig { socket: None, notify: true, notify_command: "notify-send".into(), on_new_mail: None, tray: true, tray_command: String::new(), tray_icon: TrayIcon::Orion }
+        DaemonConfig { socket: None, notify: true, notify_command: "notify-send".into(), on_new_mail: None, tray: true, tray_command: String::new(), tray_icon: TrayIcon::Orion, copy_codes: false, copy_command: String::new() }
     }
 }
 
@@ -646,6 +652,12 @@ tray = true
 # The icon: "orion" (Orion's own, in the accent of [ui]) or "theme" (your icon
 # theme's symbolic mail icons, for bars that recolour them, like Waybar).
 tray_icon = "orion"
+# Verification codes ("your code is 123456") of new mail go to the clipboard,
+# ready to paste, and into the notification. Only the new message is read.
+copy_codes = false
+# The clipboard program (the code arrives on its standard input). Default:
+# wl-copy on Wayland, else xclip or xsel.
+# copy_command = "wl-copy --paste-once"
 
 # Keys: action = ["key", ...]. Only list the ones you change.
 # Format: "j", "G", "enter", "esc", "tab", "space", "up", "pgdown", "ctrl-d", "alt-x", "f5"

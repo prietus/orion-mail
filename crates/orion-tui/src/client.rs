@@ -152,6 +152,7 @@ pub fn watch(socket: &Path, json: bool) -> Result<()> {
                 }
                 DaemonEvent::Counts { account, unread, .. } => println!("count {account}: {unread} unread (watched)"),
                 DaemonEvent::Error { account, message } => println!("error {account}: {message}"),
+                DaemonEvent::Code { account, from, code, .. } => println!("code {account}: {code} (from {from})"),
             }
         }
         std::io::stdout().flush()?;

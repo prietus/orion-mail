@@ -113,6 +113,27 @@ at once.
 count, and on hover the new messages (subject, sender, folder). A click opens
 Orion in foot.
 
+## Verification codes
+
+With `copy_codes`, when a new message brings a verification code ("your
+code is 123456"), the daemon copies it to the clipboard and shows it in the
+notification: paste it where it was asked for, without opening the mail.
+
+```toml
+[daemon]
+copy_codes = true
+# copy_command = "wl-copy --paste-once"   # default: wl-copy, else xclip or xsel
+```
+
+- Only messages that talk about verification, with the code next to a word
+  like "code" or "PIN", are taken: a wrong guess is worse than none.
+- The message is read for it, but stays unread. Encrypted mail is not
+  opened, and only the newest messages of a sync are looked at.
+- The code is handed to the clipboard program on its standard input.
+  Clipboard managers keep a history: `wl-copy --paste-once` forgets the code
+  after the first paste.
+- It is also an event of the API (`{"event":"code",…}`), for your own scripts.
+
 ## The hook
 
 ```toml
@@ -140,5 +161,5 @@ $ echo '{"cmd":"status"}' | socat - UNIX-CONNECT:$XDG_RUNTIME_DIR/orion-mail.soc
 | `{"cmd":"status"}` | accounts, folders (total/unread/watched), last sync, errors, unread messages |
 | `{"cmd":"sync"}` | checks every account now |
 | `{"cmd":"reload"}` | re-reads the counts from the shared cache, without network |
-| `{"cmd":"subscribe"}` | then a stream of `new_mail`, `counts` and `error` events |
+| `{"cmd":"subscribe"}` | then a stream of `new_mail`, `counts`, `error` and `code` events |
 | `{"cmd":"ping"}` | `{"ok":true}` |

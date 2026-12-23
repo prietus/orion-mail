@@ -379,6 +379,9 @@ mod daemon {
             r#"printf '%s|%s|%s|%s\n' "$ORION_ACCOUNT" "$ORION_MAILBOX" "$ORION_COUNT" "$ORION_SUBJECT" >> '{}'"#,
             hook_out.display()
         ));
+        let clip_out = dir.path().join("clipboard.txt");
+        cfg.daemon.copy_codes = true;
+        cfg.daemon.copy_command = format!("tee {}", clip_out.display());
         cfg.accounts = vec![AccountConfig::new(
             "fake",
             AccountKind::Imap(ImapConfig {
@@ -489,6 +492,24 @@ mod daemon {
         assert_eq!(after.messages.len(), 2);
         let err = Client::connect(&socket).unwrap().request_raw("{\"cmd\":\"rm -rf\"}").unwrap();
         assert!(!err.ok && err.error.unwrap().contains("invalid request"));
+
+        // A verification code, in the body of a new message: copied to the
+        // clipboard program (through its stdin) and announced on the API.
+        fake.admin("ADD INBOX Sign in to Example || Hi, your verification code is: 482 913. It expires in 10 minutes.");
+        Client::connect(&socket).unwrap().request(&Command::Sync).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(15);
+        let code = loop {
+            assert!(Instant::now() < deadline, "no code event");
+            if let Ok(DaemonEvent::Code { account, from, subject, code }) = ev_rx.recv_timeout(Duration::from_millis(200)) {
+                assert_eq!((account.as_str(), from.as_str(), subject.as_str()), ("fake", "Ana", "Sign in to Example"));
+                break code;
+            }
+        };
+        assert_eq!(code, "482913");
+        assert_eq!(wait_for("clipboard", || std::fs::read_to_string(&clip_out).ok().filter(|s| !s.is_empty())), "482913");
+        let unread_after_code = Client::connect(&socket).unwrap().status().unwrap().unread;
+        // The server's three unread messages plus this one.
+        assert_eq!(unread_after_code, 4, "reading it for the code does not mark it as read");
 
         // Clean shutdown removes the socket.
         stop.store(true, Ordering::Relaxed);

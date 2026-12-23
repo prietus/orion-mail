@@ -2,6 +2,7 @@
 //! MIME messages into a view ready for the UI.
 
 pub mod backend;
+pub mod codes;
 pub mod compose;
 pub mod config;
 pub mod error;

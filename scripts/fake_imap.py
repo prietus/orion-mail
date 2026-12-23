@@ -5,7 +5,7 @@ Usage: fake_imap.py   (prints "PORT <imap> ADMIN <admin>", free ports)
 User: yo / password: secreta
 
 Admin channel (second port, "ADMIN <n>"), one command per line:
-  ADD <mailbox> <subject>       adds a message
+  ADD <mailbox> <subject>       adds a message ("subject || body" sets its text)
   DEL <mailbox> <uid>           deletes (expunges) a message
   FLAG <mailbox> <uid> <flag>   adds a flag (\\Seen...)
   VALIDITY <mailbox> <n>        changes UIDVALIDITY (renumbers)
@@ -223,7 +223,8 @@ class AdminHandler(socketserver.StreamRequestHandler):
                 reply = "OK"
                 if op == "ADD":
                     b = BOXES[parts[1]]
-                    b["msgs"].append(mk(b["next"], " ".join(parts[2:])))
+                    subject, _, body = " ".join(parts[2:]).partition(" || ")
+                    b["msgs"].append(mk(b["next"], subject, body=body or "Hola"))
                     b["next"] += 1
                 elif op == "DEL":
                     b = BOXES[parts[1]]

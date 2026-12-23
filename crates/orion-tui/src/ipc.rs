@@ -3,7 +3,7 @@
 //! Requests: `{"cmd":"status"}`, `{"cmd":"sync"}`, `{"cmd":"subscribe"}`, `{"cmd":"ping"}`.
 //! Replies: `{"ok":true,...}` or `{"ok":false,"error":"..."}`.
 //! After `subscribe` the connection receives events (`{"event":"new_mail",...}`,
-//! `{"event":"counts",...}`, `{"event":"error",...}`) until it is closed.
+//! `{"event":"counts",...}`, `{"event":"error",...}`, `{"event":"code",...}`) until it is closed.
 
 use serde::{Deserialize, Serialize};
 
@@ -86,6 +86,8 @@ pub enum DaemonEvent {
     NewMail { account: String, mailbox: String, messages: Vec<NewMessage> },
     Counts { account: String, unread: usize, mailboxes: Vec<MailboxStatus> },
     Error { account: String, message: String },
+    /// A verification code arrived (with `[daemon] copy_codes`).
+    Code { account: String, from: String, subject: String, code: String },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

@@ -103,6 +103,20 @@ Orion never stores a password in its configuration. Either:
 - `oauth = "microsoft"` for Outlook.
 - `password = "…"` exists for testing only.
 
+### Bitwarden / Vaultwarden
+
+Any password manager with a command line works through `password_command`:
+
+```toml
+password_command = "rbw get mail-work"            # rbw: its agent keeps the vault unlocked
+password_command = "bw get password mail-work"    # the official client
+```
+
+`bw` only answers while the vault is unlocked **and** `BW_SESSION` is in the
+environment of Orion (and of the daemon): `export BW_SESSION=$(bw unlock
+--raw)` before starting them. [rbw](https://github.com/doy/rbw) has an agent,
+like ssh-agent, and needs none of that — the better fit for a daemon.
+
 ## Your own server
 
 For a domain of your own, `orion-mail account add` looks for:

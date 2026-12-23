@@ -76,6 +76,8 @@ pub enum Event {
     SyncFailed { account: usize, mailbox: String, error: String },
     /// Unread messages that arrived in a watched mailbox since the last sync.
     NewMail { account: usize, mailbox: String, mailbox_name: String, envelopes: Vec<Envelope> },
+    /// A new message brought a verification code (see `Options::find_codes`).
+    Code { account: usize, from: String, subject: String, code: String },
     FlagFailed { account: usize, mailbox: String, ids: Vec<MessageId>, flag: Flag, on: bool },
     Image { id: MessageId, attachment: usize, result: Result<image::DynamicImage, String> },
     Card(Result<Option<orion_crypto::CardInfo>, String>),
@@ -100,6 +102,8 @@ pub struct Options {
     /// Sync the watched mailboxes right at startup (the daemon). The UI leaves
     /// it to the first poll, because it is about to open the inbox anyway.
     pub watch_on_start: bool,
+    /// Look for a verification code in new mail (the daemon's `copy_codes`).
+    pub find_codes: bool,
 }
 
 /// Why a message was not sent (the draft is kept).
@@ -223,6 +227,8 @@ struct Worker {
     known: HashMap<String, HashSet<MessageId>>,
     /// The sent-mail mailbox, once looked up (`Some(None)`: there is none).
     sent: Option<Option<String>>,
+    /// See `Options::find_codes`.
+    find_codes: bool,
 }
 
 /// Resolves `watch` patterns against a mailbox list: empty = the first
@@ -281,6 +287,7 @@ impl Worker {
             mailboxes: Vec::new(),
             known: HashMap::new(),
             sent: None,
+            find_codes: false,
         })
     }
 
@@ -301,6 +308,7 @@ impl Worker {
         if let Some(list) = self.store.as_ref().and_then(|s| s.mailboxes(&self.name).ok()).filter(|l| !l.is_empty()) {
             self.send(Event::Mailboxes { account: self.index, list });
         }
+        self.find_codes = options.find_codes;
         self.refresh_mailboxes();
         if options.watch_on_start {
             self.sync_watched();
@@ -375,10 +383,38 @@ impl Worker {
             let new: Vec<Envelope> = envelopes.iter().filter(|e| !prev.contains(&e.id) && !e.flags.seen).cloned().collect();
             if !new.is_empty() {
                 let mailbox_name = self.mailboxes.iter().find(|m| m.id == mailbox).map(|m| m.name.clone()).unwrap_or_else(|| mailbox.to_string());
+                if self.find_codes {
+                    self.find_codes_in(mailbox, &new);
+                }
                 self.send(Event::NewMail { account: self.index, mailbox: mailbox.to_string(), mailbox_name, envelopes: new });
             }
         }
         self.known.insert(mailbox.to_string(), ids);
+    }
+
+    /// Reports the verification code of the newest of those messages that
+    /// has one. The subject often says it; otherwise the message is read
+    /// (without marking it as read). Encrypted mail is left alone.
+    fn find_codes_in(&mut self, mailbox: &str, new: &[Envelope]) {
+        // A burst of mail is not somebody signing in: look at the latest few.
+        const MESSAGES: usize = 3;
+        const MAX_SIZE: usize = 512 * 1024;
+        let mut newest: Vec<&Envelope> = new.iter().collect();
+        newest.sort_by_key(|e| std::cmp::Reverse(e.timestamp));
+        for e in newest.into_iter().take(MESSAGES) {
+            let code = orion_core::codes::verification_code(&e.subject, "").or_else(|| {
+                if e.size > MAX_SIZE {
+                    return None;
+                }
+                let raw = self.backend.fetch_raw(mailbox, e.id).ok()?;
+                let view = orion_core::parse::message_view(&raw)?;
+                orion_core::codes::verification_code(&e.subject, &readable_text(&view))
+            });
+            if let Some(code) = code {
+                self.send(Event::Code { account: self.index, from: e.sender().to_string(), subject: e.subject.clone(), code });
+                return;
+            }
+        }
     }
 
     fn send_message(&mut self, draft: &orion_core::compose::Draft, pin: Option<&str>) -> Result<Option<String>, SendError> {
@@ -712,6 +748,19 @@ impl Worker {
                 self.send(Event::FlagFailed { account: self.index, mailbox: mailbox.into(), ids, flag, on });
             }
         }
+    }
+}
+
+/// The text of a message as it is read: its HTML laid out (hidden text
+/// dropped), or its plain text.
+fn readable_text(view: &orion_core::model::MessageView) -> String {
+    match &view.html_doc {
+        Some(doc) => {
+            let no_images = |_: usize| None;
+            let opts = orion_html::LayoutOptions { cell: (10, 20), max_image_rows: 1, link_markers: false, image_px: &no_images };
+            doc.layout(100, &opts).lines.iter().map(|l| l.text()).collect::<Vec<_>>().join("\n")
+        }
+        None => view.text.clone(),
     }
 }
 

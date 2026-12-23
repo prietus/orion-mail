@@ -297,6 +297,8 @@ impl App {
             Event::Snapshot { id, result } => self.on_snapshot(id, result),
             Event::Preview { seq } => self.on_preview(seq),
             Event::Contacts(list) => self.contacts = list,
+            // Only the daemon asks for codes (`[daemon] copy_codes`).
+            Event::Code { .. } => {}
             Event::PreviewRead { id } => self.on_preview_read(id),
             Event::Removed { account, mailbox, result } => self.on_removed(account, mailbox, result),
             Event::Related { account, mailbox, envelopes } => {

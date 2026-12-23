@@ -126,7 +126,7 @@ pub fn run(cfg: Config, cache: Option<PathBuf>, socket: PathBuf, stop: Arc<Atomi
         .accounts
         .iter()
         .enumerate()
-        .map(|(i, acc)| worker::spawn_with(i, acc.clone(), cache.clone(), gpg.clone(), tx.clone(), worker::Options { watch_on_start: true }))
+        .map(|(i, acc)| worker::spawn_with(i, acc.clone(), cache.clone(), gpg.clone(), tx.clone(), worker::Options { watch_on_start: true, find_codes: cfg.daemon.copy_codes }))
         .collect();
     let shared = Arc::new(Mutex::new(Shared {
         cache: cache.clone(),
@@ -252,7 +252,68 @@ fn handle_event(cfg: &Config, shared: &Mutex<Shared>, ev: Event) {
             drop(s);
             notify(cfg, &name, &mailbox_name, &envelopes, unread);
         }
+        Event::Code { account, from, subject, code } => {
+            let Some(a) = s.accounts.get(account) else { return };
+            let name = a.name.clone();
+            s.broadcast(&DaemonEvent::Code { account: name, from: from.clone(), subject: subject.clone(), code: code.clone() });
+            drop(s);
+            let copied = copy_to_clipboard(cfg, &code);
+            if cfg.daemon.notify {
+                let title = if copied { format!("Code {code} copied") } else { format!("Code {code}") };
+                notify_send(cfg, &title, &format!("{from} — {subject}"));
+            }
+        }
         _ => {}
+    }
+}
+
+/// Hands `text` to the clipboard program on its standard input (never as an
+/// argument: it comes from the network). False if there is no such program.
+fn copy_to_clipboard(cfg: &Config, text: &str) -> bool {
+    let Some(words) = clipboard_command(&cfg.daemon.copy_command, &|var| std::env::var(var).ok(), &crate::on_path) else {
+        eprintln!("orion-mail daemon: no clipboard program found (wl-copy, xclip, xsel): set [daemon] copy_command");
+        return false;
+    };
+    let mut cmd = std::process::Command::new(&words[0]);
+    cmd.args(&words[1..]).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    match cmd.spawn() {
+        Ok(mut child) => {
+            let written = child.stdin.take().is_some_and(|mut stdin| stdin.write_all(text.as_bytes()).is_ok());
+            // wl-copy stays around to serve the clipboard: do not wait for it here.
+            std::thread::spawn(move || {
+                let _ = child.wait();
+            });
+            written
+        }
+        Err(e) => {
+            eprintln!("orion-mail daemon: could not run {:?}: {e}", words[0]);
+            false
+        }
+    }
+}
+
+/// The clipboard program: the configured one, else what the session has.
+fn clipboard_command(configured: &str, env: &dyn Fn(&str) -> Option<String>, installed: &dyn Fn(&str) -> bool) -> Option<Vec<String>> {
+    let words = |s: &str| s.split_whitespace().map(str::to_string).collect::<Vec<_>>();
+    if !configured.trim().is_empty() {
+        return Some(words(configured));
+    }
+    let wayland = env("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty());
+    let candidates: &[&str] = if wayland { &["wl-copy", "xclip -selection clipboard", "xsel -ib"] } else { &["xclip -selection clipboard", "xsel -ib", "wl-copy"] };
+    candidates.iter().map(|c| words(c)).find(|c| installed(&c[0]))
+}
+
+/// A desktop notification with the configured program (it does not wait).
+fn notify_send(cfg: &Config, title: &str, body: &str) {
+    let mut parts = cfg.daemon.notify_command.split_whitespace();
+    if let Some(prog) = parts.next() {
+        let mut cmd = std::process::Command::new(prog);
+        cmd.args(parts);
+        if prog.ends_with("notify-send") {
+            cmd.arg("--app-name=Orion");
+        }
+        cmd.arg(title).arg(body);
+        spawn_detached(cmd);
     }
 }
 
@@ -263,16 +324,7 @@ fn notify(cfg: &Config, account: &str, mailbox: &str, envelopes: &[Envelope], un
     if cfg.daemon.notify {
         let title = if n == 1 { format!("New mail · {account}/{mailbox}") } else { format!("{n} new messages · {account}/{mailbox}") };
         let body: Vec<String> = envelopes.iter().take(5).map(|e| format!("{} — {}", e.sender(), e.subject)).collect();
-        let mut parts = cfg.daemon.notify_command.split_whitespace();
-        if let Some(prog) = parts.next() {
-            let mut cmd = std::process::Command::new(prog);
-            cmd.args(parts);
-            if prog.ends_with("notify-send") {
-                cmd.arg("--app-name=Orion");
-            }
-            cmd.arg(title).arg(body.join("\n"));
-            spawn_detached(cmd);
-        }
+        notify_send(cfg, &title, &body.join("\n"));
     }
     if let Some(hook) = &cfg.daemon.on_new_mail {
         let mut cmd = std::process::Command::new("sh");

@@ -1,0 +1,7 @@
+{
+  "name": "orion_mail",
+  "description": "Orion Mail: verification codes for the browser extension",
+  "path": "/usr/bin/orion-mail",
+  "type": "stdio",
+  "allowed_extensions": ["codes@orion-mail"]
+}

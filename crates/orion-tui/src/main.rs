@@ -8,6 +8,7 @@ mod compose_ui;
 mod daemon;
 mod ipc;
 mod keys;
+mod native_host;
 mod setup;
 mod snapshot;
 mod theme;
@@ -88,6 +89,14 @@ enum Cmd {
         /// Text to look for (in names and addresses); all contacts if omitted.
         query: Option<String>,
     },
+    /// The bridge to the browser extension that offers verification codes
+    /// (contrib/browser). The browser starts it, not you.
+    NativeHost {
+        /// Tell Firefox where to find it: writes the native messaging
+        /// manifest for your user, pointing at this binary.
+        #[arg(long)]
+        install: bool,
+    },
     /// Add, sign in, test and list accounts.
     #[command(subcommand)]
     Account(AccountCmd),
@@ -110,6 +119,13 @@ enum AccountCmd {
 }
 
 fn main() -> Result<()> {
+    // Firefox starting us as its native messaging host: its arguments are
+    // not ours, and the bridge must work even with a broken configuration.
+    let argv: Vec<String> = std::env::args().skip(1).collect();
+    if native_host::is_browser_invocation(&argv) {
+        let daemon = Config::load(None).map(|c| c.daemon).unwrap_or_default();
+        return native_host::run(&daemon.socket_path());
+    }
     let args = Args::parse();
     if args.print_config {
         print!("{EXAMPLE_CONFIG}");
@@ -167,6 +183,12 @@ fn main() -> Result<()> {
         }
         Some(Cmd::Watch { json }) => return client::watch(&socket, json),
         Some(Cmd::Sync) => return client::sync(&socket),
+        Some(Cmd::NativeHost { install: true }) => {
+            let path = native_host::install()?;
+            println!("Wrote {}\nNow install the extension: see contrib/browser.", path.display());
+            return Ok(());
+        }
+        Some(Cmd::NativeHost { install: false }) => return native_host::run(&socket),
         Some(Cmd::Contacts { ref query }) => {
             let (all, warnings) = contacts::load(&cfg.contacts.sources, cache.as_deref());
             for w in warnings {

@@ -11,7 +11,7 @@ crates/
   orion-crypto    GnuPG: decrypt, verify, sign, encrypt, cards; PGP/MIME, Autocrypt
   orion-tui       the `orion-mail` binary: interface, account threads, daemon, wizard
 scripts/          fake servers for the tests, screenshot renderer
-contrib/          systemd unit, Waybar module, waymobar widget
+contrib/          systemd unit, Waybar module, waymobar widget, browser extension
 wiki/             this site
 ```
 
@@ -45,6 +45,14 @@ what needs a missing tool:
   network);
 - small fake servers in `scripts/` for edge cases (IMAP throttling, JMAP,
   SMTP, OAuth, HKP keyservers).
+
+The browser extension has its own test: a headless Firefox with the
+extension, `orion-mail` as its native messaging host and a fake daemon, all
+in a temporary home.
+
+```sh
+cargo build -p orion-tui && node contrib/browser/test/e2e.mjs
+```
 
 ## Screenshots
 

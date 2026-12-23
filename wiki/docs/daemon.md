@@ -136,6 +136,50 @@ copy_codes = true
   clipboard is empty when you get to it.
 - It is also an event of the API (`{"event":"code",…}`), for your own scripts.
 
+### In the browser
+
+With the Firefox extension in `contrib/browser`, the code shows up at the
+field that asks for it (above it, clear of your password manager's list), like the codes of Messages and Mail in Safari: click
+it, or press ++down++ and ++enter++. Nothing is filled in on its own, and the
+list says who sent the code, so that you notice a page asking for a code that
+is not its own.
+
+```
+daemon ──socket──► orion-mail native-host ──stdin/stdout──► extension ──► the field
+```
+
+An extension cannot open the daemon's socket, so Firefox starts `orion-mail`
+itself as a *native messaging host*; it passes on the `code` events and
+nothing else of your mail. Codes are kept in memory for five minutes, go only
+to a page where a code field has the focus, and are dropped once used.
+
+1. `copy_codes = true`, as above, and the daemon running.
+2. Tell Firefox where the host is. The Arch package does it for everyone;
+   otherwise:
+
+    ```sh
+    orion-mail native-host --install    # writes ~/.mozilla/native-messaging-hosts/orion_mail.json
+    ```
+
+3. Install the extension. To try it, open `about:debugging` → *This Firefox*
+   → *Load Temporary Add-on* and choose `contrib/browser/extension/manifest.json`
+   (until Firefox is closed). To keep it, Firefox wants it signed, which is
+   free and automatic for an extension of your own
+   ([API keys](https://addons.mozilla.org/developers/addon/api/key/)):
+
+    ```sh
+    cd contrib/browser/extension
+    npx web-ext sign --channel unlisted --api-key "$AMO_JWT_ISSUER" --api-secret "$AMO_JWT_SECRET"
+    # then open the .xpi it leaves in web-ext-artifacts/ with Firefox
+    ```
+
+A field counts as a code field when it says so (`autocomplete="one-time-code"`),
+when its name or label does ("verification code", "OTP", "PIN"; not "ZIP
+code" or "promo code"), or when it is one of four to eight one-character
+boxes. If the list does not appear: `orion-mail watch` must print the `code`
+when the mail arrives, and the extension's console (`about:debugging` →
+*Inspect*) says whether it reached the host and the daemon.
+
 ## The hook
 
 ```toml

@@ -1,0 +1,24 @@
+{
+  "manifest_version": 2,
+  "name": "Orion Mail codes",
+  "version": "0.1.0",
+  "description": "Offers the verification code that just arrived by mail at the field that asks for it. Needs the orion-mail daemon with copy_codes.",
+  "homepage_url": "https://github.com/prietus/orion-mail",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "codes@orion-mail",
+      "strict_min_version": "140.0",
+      "data_collection_permissions": { "required": ["none"] }
+    }
+  },
+  "permissions": ["nativeMessaging"],
+  "background": { "scripts": ["background.js"] },
+  "content_scripts": [
+    {
+      "matches": ["https://*/*", "http://localhost/*", "http://127.0.0.1/*"],
+      "js": ["content.js"],
+      "all_frames": true,
+      "run_at": "document_idle"
+    }
+  ]
+}

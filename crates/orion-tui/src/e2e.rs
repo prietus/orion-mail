@@ -373,7 +373,12 @@ mod daemon {
         let socket = dir.path().join("orion-mail.sock");
         let hook_out = dir.path().join("hook.txt");
         let mut cfg = Config::default();
-        cfg.daemon.notify = false;
+        // Notifications go to a file: "title|body", one per line.
+        let notified = dir.path().join("notified.txt");
+        let notifier = dir.path().join("notify.sh");
+        std::fs::write(&notifier, format!("#!/bin/sh\nprintf '%s|%s\\n' \"$1\" \"$2\" >> '{}'\n", notified.display())).unwrap();
+        std::fs::set_permissions(&notifier, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        cfg.daemon.notify_command = notifier.display().to_string();
         // The subject comes from the network: it must reach the hook as data, never as code.
         cfg.daemon.on_new_mail = Some(format!(
             r#"printf '%s|%s|%s|%s\n' "$ORION_ACCOUNT" "$ORION_MAILBOX" "$ORION_COUNT" "$ORION_SUBJECT" >> '{}'"#,
@@ -510,6 +515,15 @@ mod daemon {
         let unread_after_code = Client::connect(&socket).unwrap().status().unwrap().unread;
         // The server's three unread messages plus this one.
         assert_eq!(unread_after_code, 4, "reading it for the code does not mark it as read");
+        // One notification for that message, the one with the code: not a
+        // "New mail" one as well.
+        wait_for("code notification", || std::fs::read_to_string(&notified).ok().filter(|s| s.contains("Code 482913")));
+        std::thread::sleep(Duration::from_millis(500));
+        let notifications = std::fs::read_to_string(&notified).unwrap();
+        assert_eq!(
+            notifications.lines().collect::<Vec<_>>(),
+            ["New mail · fake/INBOX|Ana — Invoice $(touch /tmp/orion-pwned) `id`", "Code 482913 copied|Ana — Sign in to Example"]
+        );
 
         // Clean shutdown removes the socket.
         stop.store(true, Ordering::Relaxed);

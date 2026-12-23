@@ -13,7 +13,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use anyhow::{bail, Context, Result};
 
 use orion_core::config::Config;
-use orion_core::model::{Envelope, MailboxInfo};
+use orion_core::model::{Envelope, MailboxInfo, MessageId};
 
 use crate::ipc::{AccountStatus, Command, DaemonEvent, MailboxStatus, NewMessage, Reply, Status, UnreadMessage};
 use crate::worker::{self, resolve_watch, Event, Request};
@@ -240,7 +240,7 @@ fn handle_event(cfg: &Config, shared: &Mutex<Shared>, ev: Event) {
             let ev = DaemonEvent::Error { account: a.name.clone(), message: text };
             s.broadcast(&ev);
         }
-        Event::NewMail { account, mailbox, mailbox_name, envelopes } => {
+        Event::NewMail { account, mailbox, mailbox_name, envelopes, with_code } => {
             let Some(a) = s.accounts.get(account) else { return };
             let name = a.name.clone();
             let unread = a.mailboxes.iter().find(|m| m.id == mailbox).map(|m| m.unread).unwrap_or(envelopes.len());
@@ -250,7 +250,7 @@ fn handle_event(cfg: &Config, shared: &Mutex<Shared>, ev: Event) {
                 .collect();
             s.broadcast(&DaemonEvent::NewMail { account: name.clone(), mailbox: mailbox_name.clone(), messages });
             drop(s);
-            notify(cfg, &name, &mailbox_name, &envelopes, unread);
+            notify(cfg, &name, &mailbox_name, &envelopes, unread, with_code);
         }
         Event::Code { account, from, subject, code } => {
             let Some(a) = s.accounts.get(account) else { return };
@@ -318,12 +318,15 @@ fn notify_send(cfg: &Config, title: &str, body: &str) {
 }
 
 /// Desktop notification and user hook. Neither waits: a thread reaps the child.
-fn notify(cfg: &Config, account: &str, mailbox: &str, envelopes: &[Envelope], unread: usize) {
+/// The message `with_code` already has a notification of its own, with its
+/// verification code: it is not announced twice (the hook still gets it).
+fn notify(cfg: &Config, account: &str, mailbox: &str, envelopes: &[Envelope], unread: usize, with_code: Option<MessageId>) {
     let n = envelopes.len();
     let first = &envelopes[0];
-    if cfg.daemon.notify {
-        let title = if n == 1 { format!("New mail · {account}/{mailbox}") } else { format!("{n} new messages · {account}/{mailbox}") };
-        let body: Vec<String> = envelopes.iter().take(5).map(|e| format!("{} — {}", e.sender(), e.subject)).collect();
+    let shown: Vec<&Envelope> = envelopes.iter().filter(|e| Some(e.id) != with_code).collect();
+    if cfg.daemon.notify && !shown.is_empty() {
+        let title = if shown.len() == 1 { format!("New mail · {account}/{mailbox}") } else { format!("{} new messages · {account}/{mailbox}", shown.len()) };
+        let body: Vec<String> = shown.iter().take(5).map(|e| format!("{} — {}", e.sender(), e.subject)).collect();
         notify_send(cfg, &title, &body.join("\n"));
     }
     if let Some(hook) = &cfg.daemon.on_new_mail {

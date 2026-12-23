@@ -75,7 +75,9 @@ pub enum Event {
     /// A mailbox sync failed (shown in the list until the next successful sync).
     SyncFailed { account: usize, mailbox: String, error: String },
     /// Unread messages that arrived in a watched mailbox since the last sync.
-    NewMail { account: usize, mailbox: String, mailbox_name: String, envelopes: Vec<Envelope> },
+    /// `with_code`: the one that brought a verification code, already
+    /// reported as `Code`.
+    NewMail { account: usize, mailbox: String, mailbox_name: String, envelopes: Vec<Envelope>, with_code: Option<MessageId> },
     /// A new message brought a verification code (see `Options::find_codes`).
     Code { account: usize, from: String, subject: String, code: String },
     FlagFailed { account: usize, mailbox: String, ids: Vec<MessageId>, flag: Flag, on: bool },
@@ -383,10 +385,8 @@ impl Worker {
             let new: Vec<Envelope> = envelopes.iter().filter(|e| !prev.contains(&e.id) && !e.flags.seen).cloned().collect();
             if !new.is_empty() {
                 let mailbox_name = self.mailboxes.iter().find(|m| m.id == mailbox).map(|m| m.name.clone()).unwrap_or_else(|| mailbox.to_string());
-                if self.find_codes {
-                    self.find_codes_in(mailbox, &new);
-                }
-                self.send(Event::NewMail { account: self.index, mailbox: mailbox.to_string(), mailbox_name, envelopes: new });
+                let with_code = if self.find_codes { self.find_codes_in(mailbox, &new) } else { None };
+                self.send(Event::NewMail { account: self.index, mailbox: mailbox.to_string(), mailbox_name, envelopes: new, with_code });
             }
         }
         self.known.insert(mailbox.to_string(), ids);
@@ -394,8 +394,9 @@ impl Worker {
 
     /// Reports the verification code of the newest of those messages that
     /// has one. The subject often says it; otherwise the message is read
-    /// (without marking it as read). Encrypted mail is left alone.
-    fn find_codes_in(&mut self, mailbox: &str, new: &[Envelope]) {
+    /// (without marking it as read). Encrypted mail is left alone. Returns
+    /// the message that had it.
+    fn find_codes_in(&mut self, mailbox: &str, new: &[Envelope]) -> Option<MessageId> {
         // A burst of mail is not somebody signing in: look at the latest few.
         const MESSAGES: usize = 3;
         const MAX_SIZE: usize = 512 * 1024;
@@ -412,9 +413,10 @@ impl Worker {
             });
             if let Some(code) = code {
                 self.send(Event::Code { account: self.index, from: e.sender().to_string(), subject: e.subject.clone(), code });
-                return;
+                return Some(e.id);
             }
         }
+        None
     }
 
     fn send_message(&mut self, draft: &orion_core::compose::Draft, pin: Option<&str>) -> Result<Option<String>, SendError> {

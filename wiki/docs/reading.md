@@ -101,7 +101,22 @@ IMAP uses `UID MOVE` when the server supports it, else copy + `\Deleted` +
 |---|---|
 | `Enter` | save it to `~/Downloads` |
 | `a` | save them all |
-| `o` | open it with its program (`xdg-open`) |
+| `o` | open it with `open_command` |
+
+With `[ui] attachment_viewer = true`, `o` shows PDFs and images inside Orion,
+and `O` opens them with `open_command`.
+
+A PDF is shown as text with its layout kept: lines are never wrapped, so wide
+pages scroll sideways. A scanned PDF has no text to show: press `o` again to
+open it with `open_command`. Without `pdftotext` installed, every PDF is opened
+that way.
+
+| Key in the viewer | What it does |
+|---|---|
+| arrows, `PgUp`/`PgDn`, `g`/`G`, mouse wheel | scroll |
+| `/`, then `n`/`N` | search, next and previous match |
+| `o` | open it with `open_command` |
+| `q`, `Esc` | back to the message |
 
 File names coming from a message are sanitised (`../../.bashrc` is saved as
 `bashrc` inside Downloads) and existing files are never overwritten

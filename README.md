@@ -156,7 +156,8 @@ yourself; answering an encrypted message starts with encryption on.
   screen (default 2; Enter goes into it and marks it at once; Esc returns to
   the list). Encrypted messages ask for the PIN only after Enter.
 - **Attachments**: `s` lists the open message's attachments: Enter saves one
-  to `~/Downloads`, `a` saves all, `o` opens one with `open_command`. Names
+  to `~/Downloads`, `a` saves all, `o` opens one with `open_command`; with
+  `[ui] attachment_viewer = true` it shows PDFs and images inside Orion. Names
   from the message are sanitised (no paths, no hidden files) and existing
   files are never overwritten ("name (1).pdf").
 - **Archive**: `a` marks the message read and moves it to the account's archive

@@ -16,6 +16,7 @@ makedepends=('cargo' 'git')
 optdepends=(
   'gnupg: OpenPGP (sign, encrypt, decrypt; YubiKey through scdaemon)'
   'chromium: the original view (V): HTML drawn by a browser engine'
+  'poppler: PDF attachments shown as text inside Orion'
   'libsecret: passwords and OAuth tokens in the system keyring (secret-tool)'
   'xdg-utils: open links and attachments (xdg-open)'
   'firefox: verification codes at the field that asks for them (the extension in contrib/browser)'

@@ -120,6 +120,10 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         LayoutMode::Stacked => false,
         LayoutMode::Auto => right.width >= 120,
     };
+    // An open message covers the list, so the list cannot keep the focus.
+    if !app.wide && app.reader.is_some() && app.focus == Focus::List {
+        app.focus = Focus::Reader;
+    }
     draw_sidebar(f, app, side);
     if app.compose.is_some() {
         draw_compose(f, app, right);
@@ -1255,6 +1259,40 @@ mod smoke {
         h.key(KeyCode::Esc);
         assert_eq!(h.app.focus, Focus::List);
         assert!(h.app.reader.is_some());
+    }
+
+    /// Narrowing the window over a preview hides the list: keys must act on
+    /// the message on screen, not on the hidden selection.
+    #[test]
+    fn narrowing_moves_the_focus_to_the_message() {
+        let mut h = Harness::new();
+        h.until("list", |a| a.envelopes.len() == 4 && !a.loading);
+        h.app.cfg.ui.layout = super::LayoutMode::ThreePane;
+        h.screen();
+        h.app.focus = Focus::List;
+        h.app.list_state.select(Some(1));
+        h.key(KeyCode::Char('k'));
+        h.until("previewed", |a| a.reader.as_ref().is_some_and(|r| r.view.is_some()));
+        h.screen();
+        assert_eq!(h.app.focus, Focus::List, "the list is visible");
+
+        h.app.cfg.ui.layout = super::LayoutMode::Stacked;
+        h.screen();
+        assert_eq!(h.app.focus, Focus::Reader);
+        let selected = h.app.list_state.selected();
+        h.key(KeyCode::Char('j'));
+        assert_eq!(h.app.list_state.selected(), selected, "the hidden list stays put");
+        // Tab goes round the visible panes only.
+        h.key(KeyCode::Tab);
+        h.screen();
+        assert_eq!(h.app.focus, Focus::Sidebar);
+        h.key(KeyCode::Tab);
+        h.screen();
+        assert_eq!(h.app.focus, Focus::Reader);
+        // Closing the message shows the list again.
+        h.key(KeyCode::Esc);
+        h.screen();
+        assert_eq!(h.app.focus, Focus::List);
     }
 
     #[test]

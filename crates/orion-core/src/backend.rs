@@ -54,6 +54,11 @@ pub trait Backend: Send {
         Ok(None)
     }
 
+    /// The account's archive mailbox, if it has one (never created).
+    fn archive_mailbox(&mut self) -> Result<Option<String>> {
+        Ok(None)
+    }
+
     /// Moves messages to another mailbox of the same account.
     fn move_messages(&mut self, _mailbox: &str, _ids: &[MessageId], _dest: &str) -> Result<()> {
         Err(Error::Unsupported("this account cannot move messages"))

@@ -215,6 +215,13 @@ impl JmapBackend {
         }
         self.ids.get(&id).cloned().ok_or(Error::MessageNotFound(id.0))
     }
+
+    /// The mailbox with a role (RFC 8621 §2), if the account has one.
+    fn role_mailbox(&mut self, role: &str) -> Result<Option<String>> {
+        let account = self.account()?;
+        let r = self.call(vec![("Mailbox/get", json!({ "accountId": account, "ids": null, "properties": ["id", "role"] }))])?;
+        Ok(r[0]["list"].as_array().and_then(|l| l.iter().find(|m| m["role"] == role)).and_then(|m| m["id"].as_str()).map(str::to_string))
+    }
 }
 
 impl Backend for JmapBackend {
@@ -322,9 +329,11 @@ impl Backend for JmapBackend {
     }
 
     fn trash_mailbox(&mut self) -> Result<Option<String>> {
-        let account = self.account()?;
-        let r = self.call(vec![("Mailbox/get", json!({ "accountId": account, "ids": null, "properties": ["id", "role"] }))])?;
-        Ok(r[0]["list"].as_array().and_then(|l| l.iter().find(|m| m["role"] == "trash")).and_then(|m| m["id"].as_str()).map(str::to_string))
+        self.role_mailbox("trash")
+    }
+
+    fn archive_mailbox(&mut self) -> Result<Option<String>> {
+        self.role_mailbox("archive")
     }
 
     /// An Email can be in several mailboxes: leave `mailbox`, join `dest`.

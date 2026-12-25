@@ -820,13 +820,13 @@ fn draw_status(f: &mut Frame, app: &App, area: Rect) {
             let in_reader = app.focus == Focus::Reader || (app.reader.is_some() && !app.wide);
             let mut list: Vec<(String, &str)> = vec![(k(Action::Help), "help")];
             if in_reader {
-                list.extend([(k(Action::Reply), "reply"), (k(Action::Delete), "delete"), (k(Action::MoveTo), "move")]);
+                list.extend([(k(Action::Reply), "reply"), (k(Action::Archive), "archive"), (k(Action::Delete), "delete"), (k(Action::MoveTo), "move")]);
                 if !app.saveable_attachments().is_empty() {
                     list.push((k(Action::SaveAttachments), "attachments"));
                 }
                 list.extend([(k(Action::ToggleView), "text/html"), (k(Action::Back), "back")]);
             } else {
-                list.extend([(k(Action::Open), "open"), (k(Action::Compose), "write"), (k(Action::Search), "search"), (k(Action::Delete), "delete"), (k(Action::Quit), "quit")]);
+                list.extend([(k(Action::Open), "open"), (k(Action::Compose), "write"), (k(Action::Search), "search"), (k(Action::Archive), "archive"), (k(Action::Delete), "delete"), (k(Action::Quit), "quit")]);
             }
             let refs: Vec<(&str, &str)> = list.iter().map(|(a, b)| (a.as_str(), *b)).collect();
             hints(&refs)

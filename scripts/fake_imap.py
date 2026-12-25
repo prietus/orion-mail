@@ -40,6 +40,7 @@ BOXES = {
     "Archivo": {"validity": 9, "next": 1, "attrs": "\\HasChildren", "msgs": []},
     "Archivo/2024": {"validity": 10, "next": 1, "attrs": "\\HasNoChildren", "msgs": []},
     "[Gmail]": {"validity": 0, "next": 1, "attrs": "\\Noselect \\HasChildren", "msgs": []},
+    "[Gmail]/Alle Nachrichten": {"validity": 11, "next": 1, "attrs": "\\HasNoChildren \\All", "msgs": []},
 }
 
 def parse_set(spec, maxv):

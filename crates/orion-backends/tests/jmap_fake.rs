@@ -59,7 +59,7 @@ fn jmap_full_flow() {
 
     let mbs = b.mailboxes().unwrap();
     let names: Vec<&str> = mbs.iter().map(|m| m.name.as_str()).collect();
-    assert_eq!(names, ["Inbox", "Drafts", "Sent", "Lists", "Lists/rust"], "role order, then nested path");
+    assert_eq!(names, ["Inbox", "Drafts", "Sent", "Archive", "Lists", "Lists/rust"], "role order, then nested path");
     assert_eq!((mbs[0].total, mbs[0].unread), (5, 4));
     let inbox = mbs[0].id.clone();
 
@@ -104,13 +104,21 @@ fn jmap_full_flow() {
     let after = fake.admin(serde_json::json!({"op": "stats"}))["Email/get ids"].as_u64().unwrap();
     assert_eq!(after - before, 5, "1 full header + 4 keyword-only gets");
 
+    // Found by role, and a move leaves the old mailbox.
+    assert_eq!(b.trash_mailbox().unwrap(), None);
+    let archive = b.archive_mailbox().unwrap().unwrap();
+    b.move_messages(&inbox, &[m3], &archive).unwrap();
+    let subjects = |b: &mut JmapBackend, mb: &str| b.envelopes(mb).unwrap().into_iter().map(|e| e.subject).collect::<Vec<_>>();
+    assert_eq!(subjects(&mut b, &archive), ["Inbox message 3"]);
+    assert!(!subjects(&mut b, &inbox).contains(&"Inbox message 3".to_string()));
+
     // Nested mailbox.
     let rust = mbs.iter().find(|m| m.name == "Lists/rust").unwrap().id.clone();
     assert_eq!(b.envelopes(&rust).unwrap()[0].subject, "Rust 2.0 released");
 
     // Bearer tokens work; wrong credentials are an auth error.
     let mut bearer = JmapBackend::new(fake.cfg(JmapAuth::Bearer, "tok-123"));
-    assert_eq!(bearer.mailboxes().unwrap().len(), 5);
+    assert_eq!(bearer.mailboxes().unwrap().len(), 6);
     let mut bad = JmapBackend::new(fake.cfg(JmapAuth::Basic, "nope"));
     assert!(matches!(bad.mailboxes(), Err(Error::Auth(_))), "{:?}", bad.mailboxes());
 }

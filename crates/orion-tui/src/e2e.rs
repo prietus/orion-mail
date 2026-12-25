@@ -130,9 +130,9 @@ fn imap_cache_offline() {
     // 1) First run: no cache, sync against the server.
     {
         let mut ui = Ui::new(fake.port, &cache);
-        ui.until("mailboxes", |a| a.accounts[0].mailboxes.len() == 4);
+        ui.until("mailboxes", |a| a.accounts[0].mailboxes.len() == 5);
         let names: Vec<_> = ui.app.accounts[0].mailboxes.iter().map(|m| m.name.clone()).collect();
-        assert_eq!(names, ["INBOX", "Envíados", "Archivo", "Archivo/2024"]);
+        assert_eq!(names, ["INBOX", "Envíados", "[Gmail]/Alle Nachrichten", "Archivo", "Archivo/2024"]);
         ui.until("envelopes synced", |a| a.envelopes.len() == 3 && !a.loading);
         assert_eq!(ui.app.current_mailbox().unwrap().unread, 2);
 
@@ -1010,6 +1010,68 @@ mod removal {
         ui.until("emptied", |a| a.status == "folder emptied");
         assert!(subjects(&mut b, "Trash").is_empty(), "empty on the server");
         assert_eq!(subjects(&mut b, "INBOX"), ["Delta"], "nothing else touched");
+    }
+}
+
+mod archive {
+    use super::dovecot::{Dovecot, PASSWORD};
+    use super::Ui;
+    use crossterm::event::KeyCode;
+    use orion_backends::imap::ImapBackend;
+    use orion_core::Backend;
+
+    #[test]
+    fn a_marks_read_and_moves_to_the_archive() {
+        let Some(dv) = Dovecot::start() else {
+            eprintln!("dovecot not installed: test skipped");
+            return;
+        };
+        dv.create_folder("Archive");
+        for s in ["Alpha", "Bravo"] {
+            dv.deliver(None, s, "body");
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let mut ui = Ui::with_imap(dv.imap_config(PASSWORD), &dir.path().join("cache.sqlite"));
+        ui.until("synced", |a| a.envelopes.len() == 2 && !a.loading);
+        ui.select_subject("Alpha");
+        ui.key(KeyCode::Char('a'));
+        assert_eq!(ui.app.envelopes.len(), 1, "removed from the list immediately");
+        ui.until("archived", |a| a.status.starts_with("moved to"));
+        assert_eq!(ui.app.status, "moved to Archive");
+
+        let mut b = ImapBackend::new(dv.imap_config(PASSWORD)).unwrap();
+        let mut list = |mb: &str| b.envelopes(mb).unwrap().into_iter().map(|e| (e.subject, e.flags.seen)).collect::<Vec<_>>();
+        assert_eq!(list("Archive"), [("Alpha".to_string(), true)], "archived as read");
+        assert_eq!(list("INBOX"), [("Bravo".to_string(), false)], "the other one untouched");
+
+        // In the archive there is nowhere to go: refused, and it comes back.
+        ui.app.sidebar_sel = ui.app.sidebar.iter().position(|k| k.1 == "Archive").expect("Archive in the sidebar");
+        ui.app.focus = crate::app::Focus::Sidebar;
+        ui.key(KeyCode::Enter);
+        ui.until("archive listed", |a| a.current.as_ref().is_some_and(|k| k.1 == "Archive") && a.envelopes.len() == 1 && !a.loading);
+        ui.app.focus = crate::app::Focus::List;
+        ui.key(KeyCode::Char('a'));
+        ui.until("refused", |a| a.status == "error: already in the archive");
+        ui.until("listed again", |a| a.envelopes.len() == 1);
+        assert_eq!(list("Archive"), [("Alpha".to_string(), true)]);
+    }
+
+    #[test]
+    fn without_an_archive_folder_the_message_stays_unread() {
+        let Some(dv) = Dovecot::start() else {
+            eprintln!("dovecot not installed: test skipped");
+            return;
+        };
+        dv.deliver(None, "Alpha", "body");
+        let dir = tempfile::tempdir().unwrap();
+        let mut ui = Ui::with_imap(dv.imap_config(PASSWORD), &dir.path().join("cache.sqlite"));
+        ui.until("synced", |a| a.envelopes.len() == 1 && !a.loading);
+        ui.select_subject("Alpha");
+        ui.key(KeyCode::Char('a'));
+        ui.until("refused", |a| a.status == "error: this account has no archive folder: m moves it to any folder");
+        ui.until("listed again", |a| a.envelopes.len() == 1);
+        let kept = ImapBackend::new(dv.imap_config(PASSWORD)).unwrap().envelopes("INBOX").unwrap();
+        assert_eq!(kept.iter().map(|e| (e.subject.as_str(), e.flags.seen)).collect::<Vec<_>>(), [("Alpha", false)]);
     }
 }
 

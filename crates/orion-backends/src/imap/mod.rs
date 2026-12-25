@@ -360,13 +360,13 @@ async fn expunge(s: &mut ImapSession, set: &str, uidplus: bool) -> Result<()> {
 
 impl ImapBackend {
     /// A special-use mailbox (RFC 6154), else one with a usual name.
-    fn special_mailbox(&mut self, is: impl Fn(&NameAttribute<'_>) -> bool + Send + Sync, usual: &[&str]) -> Result<Option<String>> {
+    fn special_mailbox(&mut self, is: impl Fn(&str, &NameAttribute<'_>) -> bool + Send + Sync, usual: &[&str]) -> Result<Option<String>> {
         let names: Vec<(String, bool)> = with_session!(self, None, |s| async {
             let list: Vec<_> = s.list(None, Some("*")).await.map_err(imap_err)?.try_collect().await.map_err(imap_err)?;
             Ok(list
                 .iter()
                 .filter(|n| !n.attributes().iter().any(|a| matches!(a, NameAttribute::NoSelect)))
-                .map(|n| (n.name().to_string(), n.attributes().iter().any(&is)))
+                .map(|n| (n.name().to_string(), n.attributes().iter().any(|a| is(n.name(), a))))
                 .collect::<Vec<_>>())
         })?;
         if let Some((name, _)) = names.iter().find(|(_, special)| *special) {
@@ -610,7 +610,7 @@ impl Backend for ImapBackend {
 
     fn find_sent_mailbox(&mut self) -> Result<Option<String>> {
         const USUAL: [&str; 8] = ["Sent", "Sent Items", "Sent Messages", "Sent Mail", "INBOX.Sent", "INBOX/Sent", "Enviados", "Elementos enviados"];
-        self.special_mailbox(|a| matches!(a, NameAttribute::Sent), &USUAL)
+        self.special_mailbox(|_, a| matches!(a, NameAttribute::Sent), &USUAL)
     }
 
     fn sent_mailbox(&mut self) -> Result<Option<String>> {
@@ -638,7 +638,15 @@ impl Backend for ImapBackend {
             "Elementos eliminados",
             "[Gmail]/Trash",
         ];
-        self.special_mailbox(|a| matches!(a, NameAttribute::Trash), &USUAL)
+        self.special_mailbox(|_, a| matches!(a, NameAttribute::Trash), &USUAL)
+    }
+
+    fn archive_mailbox(&mut self) -> Result<Option<String>> {
+        const USUAL: [&str; 6] = ["Archive", "Archives", "INBOX.Archive", "INBOX/Archive", "Archivo", "Archivados"];
+        // Gmail archives into All Mail: named in the user's language and marked
+        // `\All`, which elsewhere is a view that takes no messages (RFC 6154).
+        let gmail = |name: &str| name.starts_with("[Gmail]/") || name.starts_with("[Google Mail]/");
+        self.special_mailbox(|n, a| matches!(a, NameAttribute::Archive) || (matches!(a, NameAttribute::All) && gmail(n)), &USUAL)
     }
 
     /// `UID MOVE` (RFC 6851) when the server has it; else copy, mark

@@ -42,6 +42,7 @@ actions! {
     NextMessage => "next_message" ["n", "J"]                  "next message",
     PrevMessage => "prev_message" ["p", "K"]                  "previous message",
     Delete      => "delete"       ["d", "delete"]             "move to the Trash",
+    Archive     => "archive"      ["a"]                       "mark read and move to the archive",
     DeleteForever => "delete_forever" ["D"]                   "delete for good (asks first)",
     MoveTo      => "move"         ["m"]                       "move to another folder",
     EmptyFolder => "empty_folder" ["X"]                       "empty the Trash or Spam folder (asks first)",

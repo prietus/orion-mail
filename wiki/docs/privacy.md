@@ -38,11 +38,13 @@ Orion treats every message as content from a stranger.
 | configuration | `~/.config/orion-mail/config.toml` | yours |
 | cache (headers, bodies as received) | `~/.cache/orion-mail/cache.sqlite` | yours |
 | drafts | `~/.local/share/orion-mail/drafts/` | `0600` / `0700` |
+| attachments opened with `o` | `~/.cache/orion-mail/open/`, deleted an hour later (at the next start if Orion is closed) | `0700` |
 | accepted keys | `~/.local/share/orion-mail/accepted-keys` | `0600` |
 | daemon socket | `$XDG_RUNTIME_DIR/orion-mail.sock` | `0600` |
 
 Encrypted messages stay encrypted in the cache; the decrypted text only
-exists in memory while you read it.
+exists in memory while you read it. Attachments you save or open are
+written to disk decrypted.
 
 ## Attachments and hooks
 

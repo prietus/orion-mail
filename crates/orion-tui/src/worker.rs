@@ -64,6 +64,8 @@ pub enum Event {
     Removed { account: usize, mailbox: String, result: Result<Option<String>, String> },
     /// Remote images downloaded for one message.
     RemoteImages { account: usize, mailbox: String, id: MessageId, images: Vec<orion_core::model::Attachment>, failed: usize },
+    /// Old copies of opened attachments could not be deleted.
+    CleanupFailed(String),
     /// Keystrokes a YubiKey typed by itself (OTP on touch) were discarded.
     OtpIgnored,
     Mailboxes { account: usize, list: Vec<MailboxInfo> },

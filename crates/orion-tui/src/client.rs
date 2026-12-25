@@ -165,6 +165,12 @@ pub fn sync(socket: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Tells a running daemon to start anew with the configuration as it is now.
+/// False if no daemon answers on `socket`.
+pub fn restart_daemon(socket: &Path) -> bool {
+    socket.exists() && Client::connect_timeout(socket, Duration::from_secs(2)).is_ok_and(|mut c| c.request(&Command::Restart).is_ok())
+}
+
 fn ago(t: u64) -> String {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(t);
     let s = now.saturating_sub(t);

@@ -1,6 +1,6 @@
 //! Local API of `orion-mail daemon`: a Unix socket speaking JSON, one object per line.
 //!
-//! Requests: `{"cmd":"status"}`, `{"cmd":"sync"}`, `{"cmd":"subscribe"}`, `{"cmd":"ping"}`.
+//! Requests: `{"cmd":"status"}`, `{"cmd":"sync"}`, `{"cmd":"subscribe"}`, `{"cmd":"restart"}`, `{"cmd":"ping"}`.
 //! Replies: `{"ok":true,...}` or `{"ok":false,"error":"..."}`.
 //! After `subscribe` the connection receives events (`{"event":"new_mail",...}`,
 //! `{"event":"counts",...}`, `{"event":"error",...}`, `{"event":"code",...}`) until it is closed.
@@ -15,6 +15,8 @@ pub enum Command {
     /// Re-read the counts from the shared cache (no network): another Orion
     /// changed flags and already wrote them there and to the server.
     Reload,
+    /// Start anew with the configuration as it is now (an account was added).
+    Restart,
     Subscribe,
     Ping,
 }

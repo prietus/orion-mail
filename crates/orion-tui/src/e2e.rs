@@ -342,7 +342,7 @@ mod pgp {
 // ------------------------------------------------------------------ daemon
 
 mod daemon {
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::AtomicBool;
     use std::sync::{mpsc, Arc};
     use std::time::{Duration, Instant};
 
@@ -525,10 +525,12 @@ mod daemon {
             ["New mail · fake/INBOX|Ana — Invoice $(touch /tmp/orion-pwned) `id`", "Code 482913 copied|Ana — Sign in to Example"]
         );
 
-        // Clean shutdown removes the socket.
-        stop.store(true, Ordering::Relaxed);
-        handle.join().unwrap().unwrap();
+        // `account add` asks for a restart: the daemon ends, leaving the
+        // socket free, and says so (`main` then starts it anew).
+        assert!(crate::client::restart_daemon(&socket));
+        assert_eq!(handle.join().unwrap().unwrap(), crate::daemon::Outcome::Restart);
         assert!(!socket.exists());
+        assert!(!crate::client::restart_daemon(&socket), "no daemon, nothing to tell");
     }
 }
 
@@ -648,7 +650,7 @@ mod protocols {
         assert!(latency < Duration::from_secs(10));
 
         stop.store(true, Ordering::Relaxed);
-        handle.join().unwrap().unwrap();
+        assert_eq!(handle.join().unwrap().unwrap(), crate::daemon::Outcome::Stopped);
         let _ = jmap.kill();
     }
 }

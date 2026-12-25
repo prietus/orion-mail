@@ -158,10 +158,18 @@ fn main() -> Result<()> {
         let mut io = setup::Terminal;
         let deps = setup::Deps::real();
         return match cmd {
+            // A running daemon only knows the accounts it started with.
             AccountCmd::Add { email } => setup::add(&mut io, &deps, &path, &cfg, email.clone()).map(|name| {
+                if client::restart_daemon(&socket) {
+                    println!("The daemon is running: it has been told about the new account.");
+                }
                 println!("Try it with `orion-mail account test {name}`, or just run `orion-mail`.");
             }),
-            AccountCmd::Login { name } => setup::login(&mut io, &deps, &cfg, name),
+            AccountCmd::Login { name } => setup::login(&mut io, &deps, &cfg, name).map(|()| {
+                if client::restart_daemon(&socket) {
+                    println!("The daemon is running: it has been told to sign in again.");
+                }
+            }),
             AccountCmd::Test { name } => setup::test(&mut io, &deps, &cfg, name.as_deref()),
             AccountCmd::List => {
                 setup::list(&mut io, &cfg);
@@ -216,7 +224,10 @@ fn main() -> Result<()> {
         for sig in [signal_hook::consts::SIGTERM, signal_hook::consts::SIGINT] {
             signal_hook::flag::register(sig, stop.clone()).context("installing signal handlers")?;
         }
-        return daemon::run(cfg, cache, socket, stop);
+        return match daemon::run(cfg, cache, socket, stop)? {
+            daemon::Outcome::Stopped => Ok(()),
+            daemon::Outcome::Restart => Err(restart_process()),
+        };
     }
     // Reading or flagging mail here updates the shared cache: a running daemon
     // is told to re-read it, so the status bar follows at once.
@@ -425,6 +436,23 @@ mod otp_tests {
         // Long bursts with non-modhex characters (e.g. pasted text) are not either.
         assert!(!is_otp_burst(&keys("hello world, this is pasted text from somewhere", true)));
     }
+}
+
+/// Replaces this process with a new one of the same program and arguments,
+/// so it reads the configuration again. Only returns if that failed.
+fn restart_process() -> anyhow::Error {
+    use std::os::unix::process::CommandExt;
+    let mut args = std::env::args_os();
+    let name = args.next();
+    let args: Vec<_> = args.collect();
+    // The program as installed now (a package update replaces the file this
+    // process runs from), then as it was called, then this very binary.
+    let candidates = [std::env::current_exe().ok(), name.map(std::path::PathBuf::from), Some("/proc/self/exe".into())];
+    let mut last = None;
+    for program in candidates.into_iter().flatten() {
+        last = Some(std::process::Command::new(&program).args(&args).exec());
+    }
+    anyhow::anyhow!("could not restart the daemon: {}", last.map(|e| e.to_string()).unwrap_or_default())
 }
 
 /// Detects the graphics protocol (sixel/kitty/iTerm2) by querying the terminal.

@@ -207,5 +207,6 @@ $ echo '{"cmd":"status"}' | socat - UNIX-CONNECT:$XDG_RUNTIME_DIR/orion-mail.soc
 | `{"cmd":"status"}` | accounts, folders (total/unread/watched), last sync, errors, unread messages |
 | `{"cmd":"sync"}` | checks every account now |
 | `{"cmd":"reload"}` | re-reads the counts from the shared cache, without network |
+| `{"cmd":"restart"}` | starts anew, reading the configuration again |
 | `{"cmd":"subscribe"}` | then a stream of `new_mail`, `counts`, `error` and `code` events |
 | `{"cmd":"ping"}` | `{"ok":true}` |

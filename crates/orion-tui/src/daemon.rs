@@ -23,6 +23,17 @@ struct Shared {
     cache: Option<PathBuf>,
     accounts: Vec<AccountState>,
     subscribers: Vec<Sender<String>>,
+    /// A client asked for a restart (see `Outcome::Restart`).
+    restart: bool,
+}
+
+/// Why the daemon ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outcome {
+    /// It was told to stop (a signal).
+    Stopped,
+    /// The configuration changed: the caller starts it again, reading it anew.
+    Restart,
 }
 
 struct AccountState {
@@ -115,7 +126,7 @@ fn bind(path: &Path) -> Result<UnixListener> {
 }
 
 /// Runs the daemon until `stop` becomes true (SIGTERM/SIGINT in `main`).
-pub fn run(cfg: Config, cache: Option<PathBuf>, socket: PathBuf, stop: Arc<AtomicBool>) -> Result<()> {
+pub fn run(cfg: Config, cache: Option<PathBuf>, socket: PathBuf, stop: Arc<AtomicBool>) -> Result<Outcome> {
     if cfg.accounts.is_empty() {
         bail!("no accounts configured");
     }
@@ -136,6 +147,7 @@ pub fn run(cfg: Config, cache: Option<PathBuf>, socket: PathBuf, stop: Arc<Atomi
             .map(|a| AccountState { name: a.name.clone(), watch: a.watch.clone(), mailboxes: Vec::new(), error: None, activity: "starting…".into(), last_sync: None })
             .collect(),
         subscribers: Vec::new(),
+        restart: false,
     }));
 
     let tray_workers = workers.clone();
@@ -153,7 +165,12 @@ pub fn run(cfg: Config, cache: Option<PathBuf>, socket: PathBuf, stop: Arc<Atomi
 
     let tray = if cfg.daemon.tray { start_tray(&cfg, tray_workers) } else { None };
     eprintln!("orion-mail daemon: listening on {}", socket.display());
+    let mut outcome = Outcome::Stopped;
     while !stop.load(Ordering::Relaxed) {
+        if shared.lock().expect("daemon state").restart {
+            outcome = Outcome::Restart;
+            break;
+        }
         let ev = match rx.recv_timeout(Duration::from_millis(300)) {
             Ok(ev) => ev,
             Err(RecvTimeoutError::Timeout) => continue,
@@ -167,8 +184,8 @@ pub fn run(cfg: Config, cache: Option<PathBuf>, socket: PathBuf, stop: Arc<Atomi
         }
     }
     let _ = std::fs::remove_file(&socket);
-    eprintln!("orion-mail daemon: stopped");
-    Ok(())
+    eprintln!("orion-mail daemon: {}", if outcome == Outcome::Restart { "restarting with the new configuration" } else { "stopped" });
+    Ok(outcome)
 }
 
 /// The tray icon: a click opens Orion, a middle click syncs. Without a
@@ -377,6 +394,10 @@ fn serve_client(stream: UnixStream, shared: Arc<Mutex<Shared>>, workers: Vec<Sen
                 for w in &workers {
                     let _ = w.send(Request::Recount);
                 }
+                Reply::ok()
+            }
+            Ok(Command::Restart) => {
+                shared.lock().expect("daemon state").restart = true;
                 Reply::ok()
             }
             Ok(Command::Subscribe) => {

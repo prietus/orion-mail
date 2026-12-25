@@ -4,7 +4,8 @@
 use std::collections::HashMap;
 use std::sync::mpsc::Sender;
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use ratatui::layout::{Position, Rect};
 use ratatui::widgets::{ListState, TableState};
 use ratatui_image::picker::Picker;
 use ratatui_image::protocol::StatefulProtocol;
@@ -64,6 +65,8 @@ pub enum Mode {
     ConfirmDelete { prompt: String, id: MessageId, key: MailboxKey },
     /// List of the open message's attachments (save / open).
     Attachments { sel: usize },
+    /// An attachment over the whole window.
+    Viewer(Box<crate::viewer::Viewer>),
     /// "Empty this folder?" waiting for y/n.
     ConfirmEmpty { prompt: String, key: MailboxKey },
     /// Choosing the folder to move a message to: filter and selection.
@@ -117,6 +120,40 @@ pub struct ImageSlot {
     pub attachment: usize,
     /// `None` while decoding in the background.
     pub state: Option<Result<StatefulProtocol, String>>,
+}
+
+/// Where things were last drawn: what the mouse points at. A pane that is not
+/// shown is an empty area.
+#[derive(Default)]
+pub struct Screen {
+    pub full: Rect,
+    pub sidebar: Rect,
+    /// For each row of the sidebar, its folder (index into `App::sidebar`).
+    pub folders: Vec<Option<usize>>,
+    pub list: Rect,
+    /// Rows a message takes in the list.
+    pub list_row: u16,
+    /// The open message or the one being written.
+    pub message: Rect,
+    /// The part of `message` below its headers, and the first line shown there.
+    pub body: Rect,
+    pub body_line: usize,
+}
+
+impl Screen {
+    fn pane_at(&self, at: Position) -> Option<(Focus, Rect)> {
+        [(Focus::Sidebar, self.sidebar), (Focus::List, self.list), (Focus::Reader, self.message)].into_iter().find(|(_, area)| area.contains(at))
+    }
+}
+
+/// Text being selected with the mouse, inside one pane.
+#[derive(Debug, Clone, Copy)]
+pub struct Selection {
+    pub area: Rect,
+    pub from: Position,
+    pub to: Position,
+    /// The button was released: the next frame copies it.
+    pub done: bool,
 }
 
 pub struct App {
@@ -173,6 +210,10 @@ pub struct App {
     pub threads: bool,
     /// Address book for suggestions ([contacts] sources), loaded at startup.
     pub contacts: Vec<crate::contacts::Contact>,
+    pub screen: Screen,
+    pub selection: Option<Selection>,
+    /// Text the main loop must hand to the clipboard.
+    pub copied: Option<String>,
 }
 
 impl App {
@@ -214,6 +255,9 @@ impl App {
             native: 0,
             related: None,
             foreign: HashMap::new(),
+            screen: Screen::default(),
+            selection: None,
+            copied: None,
         };
         app.threads = threads;
         app
@@ -246,6 +290,8 @@ impl App {
     pub fn on_event(&mut self, ev: Event) {
         match ev {
             Event::Input(crossterm::event::Event::Key(k)) if k.kind == crossterm::event::KeyEventKind::Press => self.on_key(k),
+            Event::Input(crossterm::event::Event::Mouse(m)) => self.on_mouse(m),
+            Event::Input(crossterm::event::Event::Paste(text)) => self.on_paste(&text),
             Event::Input(_) => {}
             Event::Mailboxes { account, list } => self.on_mailboxes(account, list),
             Event::Envelopes { account, mailbox, envelopes, from_cache } => {
@@ -263,6 +309,7 @@ impl App {
                     a.progress = text;
                 }
             }
+            Event::CleanupFailed(e) => self.status = format!("error: could not delete old opened attachments: {e}"),
             Event::Error { account, text } => {
                 let name = self.accounts.get(account).map(|a| a.name.clone()).unwrap_or_default();
                 self.status = format!("error [{name}]: {text}");
@@ -292,6 +339,22 @@ impl App {
                     self.loading = false;
                     self.sync_error = Some(error);
                 }
+            }
+            Event::Viewed { ticket, result } => {
+                let Mode::Viewer(v) = &mut self.mode else { return }; // closed meanwhile
+                if v.ticket != ticket {
+                    return;
+                }
+                v.loaded(result, self.picker.as_ref());
+                if let crate::viewer::Content::Text(crate::viewer::PageText { warning: Some(w), .. }) = &v.content {
+                    self.status = format!("pdftotext: {w}");
+                }
+                self.needs_clear = true;
+            }
+            Event::OpenProblem { what, problem } => {
+                // Keeps the " · copied" of a clicked link.
+                let rest = self.status.strip_prefix(&format!("opening {what}")).unwrap_or_default();
+                self.status = format!("{problem} · {what}{rest}");
             }
             Event::KeysLocated { untrusted, missing } => self.on_keys_located(untrusted, missing),
             Event::Snapshot { id, result } => self.on_snapshot(id, result),
@@ -1039,7 +1102,7 @@ impl App {
         self.reader.as_ref().and_then(|r| r.body.as_ref()).map(|b| b.links.as_slice()).unwrap_or(&[])
     }
 
-    fn open_link(&mut self, input: &str) {
+    pub fn open_link(&mut self, input: &str) {
         let links = self.links();
         let n = match input.trim() {
             "" if links.len() == 1 => 1,
@@ -1059,17 +1122,37 @@ impl App {
             self.status = format!("link not allowed: {url}");
             return;
         }
+        self.run_open_command(url.as_ref(), &url);
+    }
+
+    /// Hands a link or file to `open_command`; `what` names it for the user.
+    fn run_open_command(&mut self, target: &std::ffi::OsStr, what: &str) {
         let mut parts = self.cfg.ui.open_command.split_whitespace();
-        let Some(prog) = parts.next() else { return };
-        let res = std::process::Command::new(prog)
-            .args(parts)
-            .arg(&url)
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn();
-        self.status = match res {
-            Ok(_) => format!("opening {url}"),
+        let Some(prog) = parts.next().map(str::to_string) else {
+            self.status = "error: open_command is empty in [ui]".into();
+            return;
+        };
+        // A file, not a pipe: a program left running in the background keeps
+        // it open, and must neither block nor be cut off.
+        let child = tempfile::tempfile().and_then(|log| {
+            let child = std::process::Command::new(&prog)
+                .args(parts)
+                .arg(target)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(log.try_clone()?)
+                .spawn()?;
+            Ok((child, log))
+        });
+        self.status = match child {
+            Ok((child, log)) => {
+                let (tx, name) = (self.events.clone(), what.to_string());
+                std::thread::spawn(move || {
+                    let Some(problem) = open_problem(&prog, child, log) else { return };
+                    let _ = tx.send(Event::OpenProblem { what: name, problem }); // fails only when Orion is closing
+                });
+                format!("opening {what}")
+            }
             Err(e) => format!("error: could not run {prog}: {e}"),
         };
     }
@@ -1106,37 +1189,31 @@ impl App {
         };
     }
 
-    /// Opens an attachment with `open_command` (xdg-open), from a private copy
-    /// in ~/.cache/orion-mail/open.
+    /// Shows a PDF or an image in the viewer; opens any other attachment with
+    /// `open_command` (xdg-open), from a private copy in `opened_dir`.
     fn open_attachment(&mut self, i: usize) {
-        let Some(a) = self.saveable_attachments().get(i).map(|a| (a.name.clone(), a.data.clone())) else { return };
-        let dir = dirs::cache_dir().unwrap_or_else(std::env::temp_dir).join("orion-mail").join("open");
-        let path = match std::fs::create_dir_all(&dir)
+        let Some(a) = self.saveable_attachments().get(i).map(|a| (*a).clone()) else {
+            self.status = "error: that attachment is gone".into();
+            return;
+        };
+        if let Some(kind) = crate::viewer::Kind::of(&a) {
+            self.next_ticket += 1;
+            let (tx, ticket) = (self.events.clone(), self.next_ticket);
+            self.mode = Mode::Viewer(Box::new(crate::viewer::Viewer::new(ticket, a.name)));
+            self.needs_clear = true;
+            std::thread::spawn(move || {
+                let _ = tx.send(Event::Viewed { ticket, result: kind.load(&a.data) }); // fails only when Orion is closing
+            });
+            return;
+        }
+        let dir = opened_dir();
+        let copy = std::fs::create_dir_all(&dir)
             .and_then(|_| std::fs::set_permissions(&dir, std::os::unix::fs::PermissionsExt::from_mode(0o700)))
-            .and_then(|_| write_unique(&dir, &a.0, &a.1))
-        {
-            Ok(p) => p,
-            Err(e) => {
-                self.status = format!("error: {e}");
-                return;
-            }
-        };
-        let mut parts = self.cfg.ui.open_command.split_whitespace();
-        let Some(prog) = parts.next() else { return };
-        let child = std::process::Command::new(prog)
-            .args(parts)
-            .arg(&path)
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn();
-        self.status = match child {
-            Ok(mut c) => {
-                std::thread::spawn(move || c.wait());
-                format!("opening {}", a.0)
-            }
-            Err(e) => format!("error: could not run {prog}: {e}"),
-        };
+            .and_then(|_| write_unique(&dir, &a.name, &a.data));
+        match copy {
+            Ok(path) => self.run_open_command(path.as_os_str(), &a.name),
+            Err(e) => self.status = format!("error: could not write to {}: {e}", dir.display()),
+        }
     }
 
     /// Esc / q in the message: in three panes the message stays on the right
@@ -1232,6 +1309,17 @@ impl App {
                 }
                 return;
             }
+            Mode::Viewer(v) => {
+                let action = self.keymap.action(&ev);
+                self.status.clear();
+                if action == Some(Action::ForceQuit) {
+                    self.quit = true;
+                } else if !v.on_key(&ev, action) {
+                    self.mode = Mode::Normal;
+                    self.needs_clear = true;
+                }
+                return;
+            }
             Mode::ConfirmEmpty { key, .. } => {
                 let key = key.clone();
                 self.mode = Mode::Normal;
@@ -1307,6 +1395,153 @@ impl App {
             // The status message lasts until the next action.
             self.status.clear();
             self.on_action(action);
+        }
+    }
+
+    /// A click acts when the button is released where it was pressed;
+    /// otherwise it was a drag, which selects text.
+    fn on_mouse(&mut self, ev: MouseEvent) {
+        let at = Position::new(ev.column, ev.row);
+        match ev.kind {
+            MouseEventKind::Down(MouseButton::Left) => {
+                // Popups lie over several panes.
+                let over_panes = matches!(self.mode, Mode::Normal | Mode::Search(_) | Mode::Viewer(_)) && self.compose.as_ref().is_none_or(|c| c.picker.is_none());
+                let area = self.screen.pane_at(at).filter(|_| over_panes).map_or(self.screen.full, |(_, area)| area);
+                self.selection = Some(Selection { area, from: at, to: at, done: false });
+            }
+            MouseEventKind::Drag(MouseButton::Left) | MouseEventKind::Up(MouseButton::Left) => {
+                let Some(s) = &mut self.selection else { return };
+                s.to = Position::new(
+                    at.x.clamp(s.area.x, s.area.right().saturating_sub(1).max(s.area.x)),
+                    at.y.clamp(s.area.y, s.area.bottom().saturating_sub(1).max(s.area.y)),
+                );
+                if matches!(ev.kind, MouseEventKind::Up(_)) {
+                    s.done = true;
+                    if s.from == s.to {
+                        self.selection = None;
+                        self.on_click(at);
+                    }
+                }
+            }
+            MouseEventKind::ScrollDown => self.on_wheel(at, 1),
+            MouseEventKind::ScrollUp => self.on_wheel(at, -1),
+            _ => {}
+        }
+    }
+
+    fn on_click(&mut self, at: Position) {
+        match self.mode {
+            // As any key does.
+            Mode::Help | Mode::Card(_) => {
+                self.mode = Mode::Normal;
+                return;
+            }
+            Mode::Search(_) => self.mode = Mode::Normal,
+            Mode::Normal => {}
+            _ => return,
+        }
+        if self.compose.is_some() {
+            return;
+        }
+        let Some((pane, area)) = self.screen.pane_at(at) else { return };
+        let row = (at.y - area.y) as usize;
+        self.status.clear();
+        match pane {
+            Focus::Sidebar => {
+                let Some(folder) = self.screen.folders.get(self.sidebar_state.offset() + row).copied().flatten() else { return };
+                self.sidebar_sel = folder;
+                self.focus = Focus::Sidebar;
+                self.on_action(Action::Open);
+            }
+            // The first click selects (and previews), one on the selected message opens it.
+            Focus::List => {
+                let clicked = self.list_state.offset() + row / self.screen.list_row.max(1) as usize;
+                if clicked >= self.visible.len() {
+                    return;
+                }
+                self.focus = Focus::List;
+                if self.list_state.selected() == Some(clicked) {
+                    self.on_action(Action::Open);
+                } else {
+                    self.list_state.select(Some(clicked));
+                    self.schedule_preview();
+                }
+            }
+            Focus::Reader => {
+                let Some(r) = &self.reader else { return };
+                let id = r.id;
+                let link = r.body.as_ref().filter(|_| self.screen.body.contains(at)).and_then(|b| {
+                    b.link_at(self.screen.body_line + (at.y - self.screen.body.y) as usize, (at.x - self.screen.body.x) as usize)
+                });
+                if self.focus != Focus::Reader {
+                    self.focus = Focus::Reader;
+                    self.on_preview_read(id);
+                }
+                if let Some(n) = link {
+                    self.open_link(&(n + 1).to_string());
+                    match self.links().get(n) {
+                        Some(url) if crate::body::safe_url(url) => {
+                            self.copied = Some(url.clone());
+                            self.status.push_str(" · copied");
+                        }
+                        _ => {} // `open_link` has said why
+                    }
+                }
+            }
+        }
+    }
+
+    /// The wheel moves what is under the pointer; `delta` is 1 (down) or -1.
+    fn on_wheel(&mut self, at: Position, delta: i32) {
+        if let Mode::Viewer(v) = &mut self.mode {
+            return v.scroll(3 * delta as isize);
+        }
+        let popup = matches!(self.mode, Mode::MoveTo { .. } | Mode::Attachments { .. });
+        if !popup && !matches!(self.mode, Mode::Normal | Mode::Search(_)) {
+            return;
+        }
+        if popup || self.compose.is_some() {
+            let arrow = if delta > 0 { KeyCode::Down } else { KeyCode::Up };
+            return self.on_key(KeyEvent::new(arrow, KeyModifiers::NONE));
+        }
+        match self.screen.pane_at(at) {
+            Some((Focus::Reader, _)) => self.scroll_pane(Focus::Reader, 3 * delta),
+            // It moves the pane's selection, so the keys go there too.
+            Some((pane, _)) => {
+                self.focus = pane;
+                self.scroll(delta);
+            }
+            None => {}
+        }
+    }
+
+    fn on_paste(&mut self, text: &str) {
+        // Terminals send the end of a line as the Enter key does.
+        let text = text.replace("\r\n", "\n").replace('\r', "\n");
+        let line = crate::compose_panel::one_line(&text, " ");
+        match &mut self.mode {
+            Mode::Search(q) => {
+                q.push_str(&line);
+                self.filter = q.clone();
+                self.refresh_visible();
+            }
+            Mode::Viewer(v) => v.paste(&line),
+            Mode::OpenLink(q) => q.extend(line.chars().filter(char::is_ascii_digit)),
+            Mode::Pin { pin, .. } => pin.push_str(&line),
+            Mode::MoveTo { filter, sel, .. } => {
+                filter.push_str(&line);
+                *sel = 0;
+            }
+            Mode::Normal => match self.compose.as_mut().filter(|c| !c.sending) {
+                Some(crate::compose_ui::Compose { picker: Some(p), .. }) => p.paste(&line),
+                Some(crate::compose_ui::Compose { panel: Some(p), confirm_discard, .. }) => {
+                    *confirm_discard = false;
+                    p.paste(&text, &self.contacts);
+                }
+                _ => self.status = "nothing here takes pasted text".into(),
+            },
+            // A question or a list: pasted text is no answer.
+            _ => {}
         }
     }
 
@@ -1499,7 +1734,11 @@ impl App {
     }
 
     fn scroll(&mut self, delta: i32) {
-        match self.focus {
+        self.scroll_pane(self.focus, delta);
+    }
+
+    fn scroll_pane(&mut self, pane: Focus, delta: i32) {
+        match pane {
             Focus::Sidebar => {
                 if self.sidebar.is_empty() {
                     return;
@@ -1569,9 +1808,90 @@ fn write_unique(dir: &std::path::Path, name: &str, data: &[u8]) -> std::io::Resu
     Err(std::io::Error::other("too many files with that name"))
 }
 
+/// Waits for `open_command` to end and says what went wrong, if anything.
+/// xdg-open may fail with status 0, so whatever it prints is told too.
+fn open_problem(prog: &str, mut child: std::process::Child, mut log: std::fs::File) -> Option<String> {
+    use std::io::{Read, Seek};
+    let mut printed = Vec::new();
+    let ended = child.wait().and_then(|status| {
+        log.rewind()?;
+        log.take(64 * 1024).read_to_end(&mut printed)?;
+        Ok(status)
+    });
+    match (ended, crate::viewer::first_line(&printed)) {
+        (Ok(s), None) if s.success() => None,
+        (Ok(s), Some(line)) if s.success() => Some(format!("{prog}: {line}")),
+        (Ok(s), line) => Some(format!("error: {prog} failed ({s}): {}", line.unwrap_or_else(|| "no message".into()))),
+        (Err(e), _) => Some(format!("error: {prog}: {e}")),
+    }
+}
+
+/// Where the copies of opened attachments go.
+pub fn opened_dir() -> std::path::PathBuf {
+    dirs::cache_dir().unwrap_or_else(std::env::temp_dir).join("orion-mail").join("open")
+}
+
+/// Deletes the files of `dir` written more than `age` ago. One that cannot be
+/// deleted does not keep the others; the last error is returned.
+pub fn remove_older_than(dir: &std::path::Path, age: std::time::Duration) -> Result<(), String> {
+    use std::io::ErrorKind::NotFound;
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == NotFound => return Ok(()), // nothing opened yet
+        Err(e) => return Err(format!("{}: {e}", dir.display())),
+    };
+    let limit = std::time::SystemTime::now() - age;
+    let mut result = Ok(());
+    for entry in entries {
+        let path = entry.map_err(|e| format!("{}: {e}", dir.display()))?.path();
+        let removed = std::fs::symlink_metadata(&path).and_then(|m| m.modified()).and_then(|t| if t < limit { std::fs::remove_file(&path) } else { Ok(()) });
+        match removed {
+            Ok(()) => {}
+            Err(e) if e.kind() == NotFound => {} // another Orion was faster
+            Err(e) => result = Err(format!("{}: {e}", path.display())),
+        }
+    }
+    result
+}
+
 #[cfg(test)]
 mod attachment_tests {
-    use super::{safe_file_name, write_unique};
+    use super::{open_problem, remove_older_than, safe_file_name, write_unique};
+
+    #[test]
+    fn open_command_problems_are_told() {
+        let run = |script: &str| {
+            let log = tempfile::tempfile().unwrap();
+            let child = std::process::Command::new("sh").args(["-c", script]).stderr(log.try_clone().unwrap()).spawn().unwrap();
+            open_problem("open", child, log)
+        };
+        assert_eq!(run("exit 0"), None);
+        assert_eq!(run("echo no viewer >&2").as_deref(), Some("open: no viewer"), "xdg-open may fail with status 0");
+        assert_eq!(run("echo no viewer >&2; exit 3").as_deref(), Some("error: open failed (exit status: 3): no viewer"));
+        assert_eq!(run("exit 3").as_deref(), Some("error: open failed (exit status: 3): no message"));
+    }
+
+    #[test]
+    fn only_old_copies_are_deleted() {
+        let hour = std::time::Duration::from_secs(3600);
+        let d = tempfile::tempdir().unwrap();
+        let aged = |name: &str, secs: u64| {
+            let p = write_unique(d.path(), name, b"x").unwrap();
+            let t = std::time::SystemTime::now() - std::time::Duration::from_secs(secs);
+            std::fs::File::options().write(true).open(&p).unwrap().set_modified(t).unwrap();
+            p
+        };
+        let (old, recent) = (aged("old.pdf", 3660), aged("recent.pdf", 3540));
+        remove_older_than(d.path(), hour).unwrap();
+        assert!(!old.exists() && recent.exists());
+        assert_eq!(remove_older_than(&d.path().join("missing"), hour), Ok(()), "nothing was ever opened");
+
+        // A folder cannot be deleted as a file: reported, and the rest still goes.
+        std::fs::create_dir(d.path().join("stuck")).unwrap();
+        let err = remove_older_than(d.path(), std::time::Duration::ZERO).unwrap_err();
+        assert!(err.contains("stuck"), "{err}");
+        assert!(!recent.exists());
+    }
 
     #[test]
     fn names_and_collisions() {

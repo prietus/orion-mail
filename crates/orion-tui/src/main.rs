@@ -15,6 +15,7 @@ mod theme;
 mod threads;
 mod tray;
 mod ui;
+mod viewer;
 mod worker;
 
 #[cfg(test)]
@@ -230,6 +231,13 @@ fn main() -> Result<()> {
     let gpg = cfg.pgp.enabled.then(|| orion_crypto::Gpg::from_config(&cfg.pgp));
 
     // Terminal and graphics detection first (it reads stdin), then the threads.
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        if let Err(e) = release_input(&mut std::io::stdout()) {
+            eprintln!("could not release the mouse: {e}");
+        }
+        default_hook(info);
+    }));
     let mut terminal = ratatui::init();
     let picker = make_picker(cfg.ui.image_protocol);
 
@@ -319,14 +327,51 @@ fn main() -> Result<()> {
             let _ = tx.send(Event::Contacts(list));
         });
     }
+    // Copies of opened attachments may come from encrypted mail: they do not stay.
+    {
+        let tx = tx.clone();
+        std::thread::spawn(move || {
+            let mut last = Ok(());
+            loop {
+                let result = app::remove_older_than(&app::opened_dir(), OPENED_AGE);
+                if result != last
+                    && let Err(e) = &result
+                    && tx.send(Event::CleanupFailed(e.clone())).is_err()
+                {
+                    break; // the UI is gone
+                }
+                last = result;
+                std::thread::sleep(OPENED_CHECK);
+            }
+        });
+    }
     let mut app = App::new(cfg, keymap, picker, tx, accounts);
     app.gpg = gpg;
     if !warnings.is_empty() {
         app.status = warnings.join("; ");
     }
     let result = run(&mut terminal, &mut app, rx, &input);
+    let released = release_input(&mut std::io::stdout());
     ratatui::restore();
-    result
+    result.and(released.context("releasing the mouse"))
+}
+
+/// Reports clicks, drags and the wheel (1002) in SGR coordinates (1006).
+/// crossterm's `EnableMouseCapture` would also report every movement.
+const MOUSE_ON: &str = "\x1b[?1002h\x1b[?1006h";
+
+/// Asks the terminal for pasted text as such (not as keys) and for the mouse.
+fn capture_input(out: &mut impl std::io::Write, mouse: bool) -> std::io::Result<()> {
+    crossterm::execute!(out, crossterm::event::EnableBracketedPaste)?;
+    if mouse {
+        crossterm::execute!(out, crossterm::style::Print(MOUSE_ON))?;
+    }
+    Ok(())
+}
+
+/// Undoes `capture_input`.
+fn release_input(out: &mut impl std::io::Write) -> std::io::Result<()> {
+    crossterm::execute!(out, crossterm::event::DisableMouseCapture, crossterm::event::DisableBracketedPaste)
 }
 
 /// Keys arriving closer than this are one burst (typed by a device, not a
@@ -341,6 +386,8 @@ fn pressed_keys(events: &[crossterm::event::Event]) -> Option<Vec<crossterm::eve
         match e {
             Ev::Key(k) if k.kind == KeyEventKind::Release => {}
             Ev::Key(k) => keys.push(k.code),
+            // Touching the key while the mouse moves is still touching the key.
+            Ev::Mouse(_) => {}
             _ => return None,
         }
     }
@@ -356,7 +403,8 @@ fn is_modhex(code: &crossterm::event::KeyCode) -> bool {
 /// `j` is never delayed past the first keys.
 fn could_be_otp(events: &[crossterm::event::Event]) -> bool {
     let Some(keys) = pressed_keys(events) else { return false };
-    if keys.len() > 64 || !keys.iter().all(is_modhex) {
+    // (A wheel that keeps turning must not hold the keys back forever.)
+    if keys.is_empty() || keys.len() > 64 || events.len() > 128 || !keys.iter().all(is_modhex) {
         return false;
     }
     let head = &keys[..keys.len().min(12)];
@@ -380,7 +428,7 @@ fn is_otp_burst(events: &[crossterm::event::Event]) -> bool {
 #[cfg(test)]
 mod otp_tests {
     use super::is_otp_burst;
-    use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
+    use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers, MouseEvent, MouseEventKind};
 
     fn keys(s: &str, enter: bool) -> Vec<Event> {
         let mut v: Vec<Event> = s.chars().map(|c| Event::Key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE))).collect();
@@ -404,6 +452,15 @@ mod otp_tests {
         assert!(!super::could_be_otp(&keys("cq", false)), "non-modhex key flushes");
         assert!(!is_otp_burst(&keys("jjjj", false)));
         assert!(!is_otp_burst(&keys("c", false)));
+        // The mouse neither ends the burst nor waits for one.
+        let wheel = || Event::Mouse(MouseEvent { kind: MouseEventKind::ScrollDown, column: 0, row: 0, modifiers: KeyModifiers::NONE });
+        let mut otp = keys("ccccbhgtunvhcbtjjfjnfhfnevbrileedtduunlnihr", true);
+        otp.insert(1, wheel());
+        assert!(super::could_be_otp(&otp[..3]));
+        assert!(is_otp_burst(&otp));
+        assert!(!super::could_be_otp(&[wheel()]), "delivered at once");
+        let spinning: Vec<Event> = keys("c", false).into_iter().chain((0..128).map(|_| wheel())).collect();
+        assert!(!super::could_be_otp(&spinning), "the key is not held for ever");
         // Long bursts with non-modhex characters (e.g. pasted text) are not either.
         assert!(!is_otp_burst(&keys("hello world, this is pasted text from somewhere", true)));
     }
@@ -456,21 +513,24 @@ fn resolve_editor(configured: Option<&str>, env: &dyn Fn(&str) -> Option<String>
 }
 
 /// Suspends the TUI, runs the editor on `path`, and restores it.
-fn run_editor(terminal: &mut ratatui::DefaultTerminal, input: &InputControl, path: &std::path::Path, configured: Option<&str>) -> Result<(), String> {
+fn run_editor(terminal: &mut ratatui::DefaultTerminal, input: &InputControl, path: &std::path::Path, ui: &orion_core::config::UiConfig) -> Result<(), String> {
     use std::sync::atomic::Ordering;
     input.paused.store(true, Ordering::Release);
     let deadline = std::time::Instant::now() + Duration::from_millis(500);
     while !input.idle.load(Ordering::Acquire) && std::time::Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(5));
     }
+    let released = release_input(&mut std::io::stdout());
     ratatui::restore();
-    let editor = resolve_editor(configured, &|var| std::env::var(var).ok(), &on_path);
+    let editor = resolve_editor(ui.editor.as_deref(), &|var| std::env::var(var).ok(), &on_path);
     // Through sh so EDITOR may carry arguments ("code --wait"); the path is a
     // separate argument, never interpolated into the command.
     let status = std::process::Command::new("sh").arg("-c").arg(format!("{editor} \"$1\"")).arg("orion-editor").arg(path).status();
     *terminal = ratatui::init();
+    let captured = capture_input(&mut std::io::stdout(), ui.mouse);
     input.idle.store(false, Ordering::Release);
     input.paused.store(false, Ordering::Release);
+    released.and(captured).map_err(|e| format!("cannot switch the mouse: {e}"))?;
     match status {
         Ok(s) if s.success() => Ok(()),
         Ok(s) => Err(format!("{editor} exited with {s}")),
@@ -481,10 +541,10 @@ fn run_editor(terminal: &mut ratatui::DefaultTerminal, input: &InputControl, pat
 fn run(terminal: &mut ratatui::DefaultTerminal, app: &mut App, rx: mpsc::Receiver<Event>, input: &InputControl) -> Result<()> {
     let sixel = app.picker.as_ref().is_some_and(|p| p.protocol_type() == ProtocolType::Sixel);
     let mut last_heavy = Instant::now() - SIXEL_FRAME;
+    capture_input(&mut std::io::stdout(), app.cfg.ui.mouse).context("asking for the mouse")?;
     while !app.quit {
         if let Some(path) = app.pending_editor.take() {
-            let configured = app.cfg.ui.editor.clone();
-            let result = run_editor(terminal, input, &path, configured.as_deref());
+            let result = run_editor(terminal, input, &path, &app.cfg.ui);
             app.after_editor(result);
             app.needs_clear = true;
         }
@@ -500,6 +560,11 @@ fn run(terminal: &mut ratatui::DefaultTerminal, app: &mut App, rx: mpsc::Receive
         terminal.draw(|f| ui::draw(f, app))?;
         if clear {
             let _ = crossterm::execute!(std::io::stdout(), crossterm::terminal::EndSynchronizedUpdate);
+        }
+        if let Some(text) = app.copied.take() {
+            // OSC 52: the terminal owns the clipboard, so it works over ssh too.
+            crossterm::execute!(std::io::stdout(), crossterm::clipboard::CopyToClipboard::to_clipboard_from(&text)).context("copying")?;
+            continue; // show the status
         }
         // Block until the next event and process the pending burst before redrawing.
         let heavy_frame = clear && sixel;
@@ -530,8 +595,32 @@ fn run(terminal: &mut ratatui::DefaultTerminal, app: &mut App, rx: mpsc::Receive
     Ok(())
 }
 
+/// How long the copy of an opened attachment is kept, and how often that is checked.
+const OPENED_AGE: Duration = Duration::from_secs(60 * 60);
+const OPENED_CHECK: Duration = Duration::from_secs(10 * 60);
+
 /// Minimum time between two full sixel redraws.
 const SIXEL_FRAME: Duration = Duration::from_millis(120);
+
+#[cfg(test)]
+mod capture_tests {
+    #[test]
+    fn terminal_modes() {
+        let on = |mouse| {
+            let mut out = Vec::new();
+            super::capture_input(&mut out, mouse).unwrap();
+            String::from_utf8(out).unwrap()
+        };
+        assert_eq!(on(false), "\x1b[?2004h", "the mouse stays the terminal's");
+        assert_eq!(on(true), "\x1b[?2004h\x1b[?1002h\x1b[?1006h", "and never 1003, every movement");
+        let mut out = Vec::new();
+        super::release_input(&mut out).unwrap();
+        let off = String::from_utf8(out).unwrap();
+        for mode in ["1002", "1006", "2004"] {
+            assert!(off.contains(&format!("\x1b[?{mode}l")), "{mode} is left on");
+        }
+    }
+}
 
 #[cfg(test)]
 mod editor_tests {

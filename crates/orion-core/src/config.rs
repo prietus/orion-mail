@@ -57,7 +57,8 @@ pub struct UiConfig {
     /// A coloured chip with the sender's initials before each message (the
     /// same person always gets the same colour).
     pub avatars: bool,
-    /// Program used to open links (receives the URL as its last argument).
+    /// Program used to open links and the attachments Orion cannot show
+    /// (receives the URL or path as its last argument).
     pub open_command: String,
     /// Editor for writing mail (may include arguments, e.g. "code --wait").
     /// Default: $VISUAL, $EDITOR, then the first installed of nano, nvim, vim, vi.
@@ -91,6 +92,9 @@ pub struct UiConfig {
     pub composer: Composer,
     /// Group the list into conversations (t expands one, T toggles grouping).
     pub threads: bool,
+    /// Clicks and the wheel work, dragging copies text and clicking a link
+    /// opens and copies it. `false` leaves the mouse to the terminal.
+    pub mouse: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
@@ -209,6 +213,7 @@ impl Default for UiConfig {
             mark_read_after: 2,
             composer: Composer::Builtin,
             threads: true,
+            mouse: true,
         }
     }
 }
@@ -608,6 +613,9 @@ mark_read_after = 2
 composer = "builtin"
 # group the message list into conversations (t expands one, T toggles)
 threads = true
+# clicks and the wheel work, dragging copies text, clicking a link opens and
+# copies it; false leaves the mouse to the terminal (its own text selection)
+mouse = true
 # images hosted on the internet: "ask" (press L in a message), "always", "never"
 remote_images = "ask"
 open_command = "xdg-open"

@@ -27,6 +27,7 @@ Orion works without any of these; each one unlocks a feature.
 |---|---|
 | `gnupg` | OpenPGP: decrypt, verify, sign, encrypt; YubiKey through `scdaemon` |
 | `chromium` | the *original view* of HTML mail (`V`) |
+| `poppler` or `poppler-utils` (`pdftotext`) | showing PDF attachments |
 | a Nerd Font, or *Symbols Nerd Font* | icons for folders, attachments, encryption |
 | `noto-fonts-cjk` | Chinese, Japanese and Korean text |
 | `libsecret` (`secret-tool`) | storing passwords and OAuth tokens in the system keyring |
@@ -37,7 +38,7 @@ Orion works without any of these; each one unlocks a feature.
 On Arch Linux:
 
 ```sh
-sudo pacman -S gnupg chromium ttf-nerd-fonts-symbols noto-fonts-cjk libsecret libnotify xdg-utils
+sudo pacman -S gnupg chromium poppler ttf-nerd-fonts-symbols noto-fonts-cjk libsecret libnotify xdg-utils
 ```
 
 ## A terminal with graphics

@@ -64,6 +64,8 @@ pub enum Event {
     Removed { account: usize, mailbox: String, result: Result<Option<String>, String> },
     /// Remote images downloaded for one message.
     RemoteImages { account: usize, mailbox: String, id: MessageId, images: Vec<orion_core::model::Attachment>, failed: usize },
+    /// Old copies of opened attachments could not be deleted.
+    CleanupFailed(String),
     /// Keystrokes a YubiKey typed by itself (OTP on touch) were discarded.
     OtpIgnored,
     Mailboxes { account: usize, list: Vec<MailboxInfo> },
@@ -82,6 +84,10 @@ pub enum Event {
     Code { account: usize, from: String, subject: String, code: String },
     FlagFailed { account: usize, mailbox: String, ids: Vec<MessageId>, flag: Flag, on: bool },
     Image { id: MessageId, attachment: usize, result: Result<image::DynamicImage, String> },
+    /// An attachment is ready for the viewer that asked for it.
+    Viewed { ticket: u64, result: Result<crate::viewer::Loaded, String> },
+    /// `open_command` ended badly, or complained, opening `what`.
+    OpenProblem { what: String, problem: String },
     Card(Result<Option<orion_crypto::CardInfo>, String>),
     /// Result of importing a sender's key.
     KeyImported(Result<String, String>),

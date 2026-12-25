@@ -42,6 +42,9 @@ mark_read_after = 2
 composer = "builtin"
 # group the message list into conversations (t expands one, T toggles)
 threads = true
+# clicks and the wheel work, dragging copies text; false leaves the mouse to
+# the terminal (its own text selection)
+mouse = true
 # images hosted on the internet: "ask" (press L in a message), "always", "never"
 remote_images = "ask"
 open_command = "xdg-open"

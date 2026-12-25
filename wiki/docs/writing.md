@@ -25,6 +25,9 @@
 | `Ctrl-E` | open everything in `$EDITOR` and come back |
 | `Ctrl-Q` / `Esc` | close (twice); the draft is kept |
 
+Pasted text goes into the current field; in an address field, one address per
+line works too.
+
 Text in an address field that is not an address is never dropped: the cursor
 stays there until you fix it.
 

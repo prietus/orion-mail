@@ -162,6 +162,19 @@ impl Panel {
         self.suggestions.clear();
     }
 
+    /// Inserts pasted text (lines end in `\n`) in the current field.
+    pub fn paste(&mut self, text: &str, book: &[Contact]) {
+        match self.field {
+            Field::Body => self.handler.on_paste_event(text.to_string(), &mut self.body),
+            Field::Subject => self.subject.push_str(&one_line(text, " ")),
+            // One address per line is a list too.
+            _ => {
+                self.input.push_str(&one_line(text, ", "));
+                self.refresh_suggestions(book);
+            }
+        }
+    }
+
     pub fn key(&mut self, ev: KeyEvent, book: &[Contact]) -> PanelAction {
         let ctrl = ev.modifiers.contains(KeyModifiers::CONTROL);
         // Commands, from anywhere.
@@ -242,9 +255,32 @@ impl Panel {
     }
 }
 
+/// Pasted text for a field of a single line: its lines joined by `sep`.
+pub fn one_line(text: &str, sep: &str) -> String {
+    let lines: Vec<&str> = text.trim_matches('\n').split('\n').collect();
+    lines.join(sep).chars().filter(|c| !c.is_control()).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn paste_into_each_field() {
+        let mut p = Panel::new(&Draft::default());
+        p.paste("ana@example.org\nBob <bob@example.com>\n", &[]);
+        assert!(p.to.is_empty(), "still being typed");
+        p.key(k(KeyCode::Tab), &[]);
+        assert_eq!(p.to, ["ana@example.org", "Bob <bob@example.com>"]);
+        p.field = Field::Subject;
+        p.paste("Hello\n\tworld\u{1b}", &[]);
+        p.field = Field::Body;
+        p.body.mode = EditorMode::Insert;
+        p.paste("one\ntwo", &[]);
+        let mut d = Draft::default();
+        p.apply(&mut d);
+        assert_eq!((d.subject.as_str(), d.body.as_str()), ("Hello world", "one\ntwo"));
+    }
 
     fn k(c: KeyCode) -> KeyEvent {
         KeyEvent::new(c, KeyModifiers::NONE)

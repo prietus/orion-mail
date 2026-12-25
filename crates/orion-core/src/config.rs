@@ -91,6 +91,9 @@ pub struct UiConfig {
     pub composer: Composer,
     /// Group the list into conversations (t expands one, T toggles grouping).
     pub threads: bool,
+    /// Clicks and the wheel work and dragging copies text. `false` leaves the
+    /// mouse to the terminal.
+    pub mouse: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
@@ -209,6 +212,7 @@ impl Default for UiConfig {
             mark_read_after: 2,
             composer: Composer::Builtin,
             threads: true,
+            mouse: false,
         }
     }
 }
@@ -608,6 +612,9 @@ mark_read_after = 2
 composer = "builtin"
 # group the message list into conversations (t expands one, T toggles)
 threads = true
+# true: clicks and the wheel work, dragging copies text; false leaves the
+# mouse to the terminal (its own text selection)
+mouse = false
 # images hosted on the internet: "ask" (press L in a message), "always", "never"
 remote_images = "ask"
 open_command = "xdg-open"
@@ -730,5 +737,11 @@ mod tests {
             _ => panic!("expected imap"),
         }
         assert_eq!(cfg.ui.image_protocol, ImageProtocol::Auto);
+    }
+
+    #[test]
+    fn the_mouse_is_the_terminals_unless_asked_for() {
+        assert!(!toml::from_str::<Config>("").unwrap().ui.mouse);
+        assert!(toml::from_str::<Config>("[ui]\nmouse = true").unwrap().ui.mouse);
     }
 }

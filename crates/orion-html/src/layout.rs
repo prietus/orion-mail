@@ -267,7 +267,7 @@ fn collect(ctx: &Ctx, node: &Node, style: &TextStyle, pre: bool, items: &mut Vec
                 }
                 if let Kind::Link(i) = el.kind
                     && ctx.opts.link_markers {
-                        let st = TextStyle { dim: true, ..Default::default() };
+                        let st = TextStyle { dim: true, link: Some(i), ..Default::default() };
                         items.push(Item::Text { text: format!("[{}]", i + 1), style: st, pre: false });
                     }
             }

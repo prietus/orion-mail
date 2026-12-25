@@ -263,6 +263,7 @@ impl App {
                     a.progress = text;
                 }
             }
+            Event::CleanupFailed(e) => self.status = format!("error: could not delete old opened attachments: {e}"),
             Event::Error { account, text } => {
                 let name = self.accounts.get(account).map(|a| a.name.clone()).unwrap_or_default();
                 self.status = format!("error [{name}]: {text}");
@@ -1107,10 +1108,10 @@ impl App {
     }
 
     /// Opens an attachment with `open_command` (xdg-open), from a private copy
-    /// in ~/.cache/orion-mail/open.
+    /// in `opened_dir`.
     fn open_attachment(&mut self, i: usize) {
         let Some(a) = self.saveable_attachments().get(i).map(|a| (a.name.clone(), a.data.clone())) else { return };
-        let dir = dirs::cache_dir().unwrap_or_else(std::env::temp_dir).join("orion-mail").join("open");
+        let dir = opened_dir();
         let path = match std::fs::create_dir_all(&dir)
             .and_then(|_| std::fs::set_permissions(&dir, std::os::unix::fs::PermissionsExt::from_mode(0o700)))
             .and_then(|_| write_unique(&dir, &a.0, &a.1))
@@ -1569,9 +1570,59 @@ fn write_unique(dir: &std::path::Path, name: &str, data: &[u8]) -> std::io::Resu
     Err(std::io::Error::other("too many files with that name"))
 }
 
+/// Where the copies of opened attachments go.
+pub fn opened_dir() -> std::path::PathBuf {
+    dirs::cache_dir().unwrap_or_else(std::env::temp_dir).join("orion-mail").join("open")
+}
+
+/// Deletes the files of `dir` written more than `age` ago. One that cannot be
+/// deleted does not keep the others; the last error is returned.
+pub fn remove_older_than(dir: &std::path::Path, age: std::time::Duration) -> Result<(), String> {
+    use std::io::ErrorKind::NotFound;
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == NotFound => return Ok(()), // nothing opened yet
+        Err(e) => return Err(format!("{}: {e}", dir.display())),
+    };
+    let limit = std::time::SystemTime::now() - age;
+    let mut result = Ok(());
+    for entry in entries {
+        let path = entry.map_err(|e| format!("{}: {e}", dir.display()))?.path();
+        let removed = std::fs::symlink_metadata(&path).and_then(|m| m.modified()).and_then(|t| if t < limit { std::fs::remove_file(&path) } else { Ok(()) });
+        match removed {
+            Ok(()) => {}
+            Err(e) if e.kind() == NotFound => {} // another Orion was faster
+            Err(e) => result = Err(format!("{}: {e}", path.display())),
+        }
+    }
+    result
+}
+
 #[cfg(test)]
 mod attachment_tests {
-    use super::{safe_file_name, write_unique};
+    use super::{remove_older_than, safe_file_name, write_unique};
+
+    #[test]
+    fn only_old_copies_are_deleted() {
+        let hour = std::time::Duration::from_secs(3600);
+        let d = tempfile::tempdir().unwrap();
+        let aged = |name: &str, secs: u64| {
+            let p = write_unique(d.path(), name, b"x").unwrap();
+            let t = std::time::SystemTime::now() - std::time::Duration::from_secs(secs);
+            std::fs::File::options().write(true).open(&p).unwrap().set_modified(t).unwrap();
+            p
+        };
+        let (old, recent) = (aged("old.pdf", 3660), aged("recent.pdf", 3540));
+        remove_older_than(d.path(), hour).unwrap();
+        assert!(!old.exists() && recent.exists());
+        assert_eq!(remove_older_than(&d.path().join("missing"), hour), Ok(()), "nothing was ever opened");
+
+        // A folder cannot be deleted as a file: reported, and the rest still goes.
+        std::fs::create_dir(d.path().join("stuck")).unwrap();
+        let err = remove_older_than(d.path(), std::time::Duration::ZERO).unwrap_err();
+        assert!(err.contains("stuck"), "{err}");
+        assert!(!recent.exists());
+    }
 
     #[test]
     fn names_and_collisions() {

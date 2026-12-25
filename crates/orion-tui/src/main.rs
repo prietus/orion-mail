@@ -319,6 +319,24 @@ fn main() -> Result<()> {
             let _ = tx.send(Event::Contacts(list));
         });
     }
+    // Copies of opened attachments may come from encrypted mail: they do not stay.
+    {
+        let tx = tx.clone();
+        std::thread::spawn(move || {
+            let mut last = Ok(());
+            loop {
+                let result = app::remove_older_than(&app::opened_dir(), OPENED_AGE);
+                if result != last
+                    && let Err(e) = &result
+                    && tx.send(Event::CleanupFailed(e.clone())).is_err()
+                {
+                    break; // the UI is gone
+                }
+                last = result;
+                std::thread::sleep(OPENED_CHECK);
+            }
+        });
+    }
     let mut app = App::new(cfg, keymap, picker, tx, accounts);
     app.gpg = gpg;
     if !warnings.is_empty() {
@@ -529,6 +547,10 @@ fn run(terminal: &mut ratatui::DefaultTerminal, app: &mut App, rx: mpsc::Receive
     }
     Ok(())
 }
+
+/// How long the copy of an opened attachment is kept, and how often that is checked.
+const OPENED_AGE: Duration = Duration::from_secs(60 * 60);
+const OPENED_CHECK: Duration = Duration::from_secs(10 * 60);
 
 /// Minimum time between two full sixel redraws.
 const SIXEL_FRAME: Duration = Duration::from_millis(120);

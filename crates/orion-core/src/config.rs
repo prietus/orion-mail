@@ -57,7 +57,8 @@ pub struct UiConfig {
     /// A coloured chip with the sender's initials before each message (the
     /// same person always gets the same colour).
     pub avatars: bool,
-    /// Program used to open links (receives the URL as its last argument).
+    /// Program used to open links, and attachments outside Orion
+    /// (receives the URL or path as its last argument).
     pub open_command: String,
     /// Editor for writing mail (may include arguments, e.g. "code --wait").
     /// Default: $VISUAL, $EDITOR, then the first installed of nano, nvim, vim, vi.
@@ -94,6 +95,9 @@ pub struct UiConfig {
     /// Clicks and the wheel work and dragging copies text. `false` leaves the
     /// mouse to the terminal.
     pub mouse: bool,
+    /// Show PDF and image attachments inside Orion. Off, they open with
+    /// `open_command` like any other.
+    pub attachment_viewer: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
@@ -213,6 +217,7 @@ impl Default for UiConfig {
             composer: Composer::Builtin,
             threads: true,
             mouse: false,
+            attachment_viewer: false,
         }
     }
 }
@@ -615,6 +620,9 @@ threads = true
 # true: clicks and the wheel work, dragging copies text; false leaves the
 # mouse to the terminal (its own text selection)
 mouse = false
+# true: o in the attachment list shows PDFs (as text, needs pdftotext) and
+# images inside Orion; false opens them with open_command
+attachment_viewer = false
 # images hosted on the internet: "ask" (press L in a message), "always", "never"
 remote_images = "ask"
 open_command = "xdg-open"
@@ -737,6 +745,12 @@ mod tests {
             _ => panic!("expected imap"),
         }
         assert_eq!(cfg.ui.image_protocol, ImageProtocol::Auto);
+    }
+
+    #[test]
+    fn attachments_open_outside_unless_asked_for() {
+        assert!(!toml::from_str::<Config>("").unwrap().ui.attachment_viewer);
+        assert!(toml::from_str::<Config>("[ui]\nattachment_viewer = true").unwrap().ui.attachment_viewer);
     }
 
     #[test]

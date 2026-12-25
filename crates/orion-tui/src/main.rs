@@ -15,6 +15,7 @@ mod theme;
 mod threads;
 mod tray;
 mod ui;
+mod viewer;
 mod worker;
 
 #[cfg(test)]

@@ -45,6 +45,9 @@ threads = true
 # true: clicks and the wheel work, dragging copies text; false leaves the
 # mouse to the terminal (its own text selection)
 mouse = false
+# true: o in the attachment list shows PDFs (as text, needs pdftotext) and
+# images inside Orion; false opens them with open_command
+attachment_viewer = false
 # images hosted on the internet: "ask" (press L in a message), "always", "never"
 remote_images = "ask"
 open_command = "xdg-open"

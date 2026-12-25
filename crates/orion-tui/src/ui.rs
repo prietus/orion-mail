@@ -15,6 +15,7 @@ use crate::app::{App, Focus, Mode, Screen, Selection};
 use crate::body::{to_line, BodyMode, InlineImage};
 use crate::keys::Action;
 use crate::theme::{Icon, Theme};
+use crate::viewer::{Content, Viewer};
 use orion_core::config::{LayoutMode, ListStyle};
 
 fn t() -> &'static Theme {
@@ -112,6 +113,62 @@ pub fn short_date(ts: i64) -> String {
 pub fn draw(f: &mut Frame, app: &mut App) {
     app.screen = Screen { full: f.area(), ..Default::default() };
     let [main, status] = Layout::vertical([Constraint::Fill(1), Constraint::Length(1)]).areas(f.area());
+    if let Mode::Viewer(v) = &mut app.mode {
+        app.screen.message = draw_viewer(f, v, main);
+    } else {
+        draw_panes(f, app, main);
+    }
+    draw_status(f, app, status);
+    draw_popups(f, app);
+    if let Some(s) = app.selection {
+        let text = draw_selection(f, &s);
+        if s.done {
+            app.selection = None;
+            if !text.is_empty() {
+                app.status = format!("copied {} characters", text.chars().count());
+                app.copied = Some(text);
+            }
+        }
+    }
+}
+
+/// An attachment over the whole window; returns the area of its content.
+fn draw_viewer(f: &mut Frame, v: &mut Viewer, area: Rect) -> Rect {
+    let inner = pane(String::new(), true).inner(area);
+    v.fit(inner.width, inner.height);
+    f.render_widget(pane(format!(" {}{} ", v.file.name, v.position()), true), area);
+    match &mut v.content {
+        Content::Loading => f.render_widget(Paragraph::new("opening…").fg(t().overlay), inner),
+        Content::Failed(e) => f.render_widget(Paragraph::new(e.as_str()).wrap(Wrap { trim: false }).fg(t().error), inner),
+        // Enlarged too: blocks are so coarse that every cell counts.
+        Content::Image { state, .. } => f.render_stateful_widget(StatefulImage::default().resize(Resize::Scale(None)), inner, state.as_mut()),
+        Content::Text(_) => {
+            let lines: Vec<Line> = v.shown().map(|(line, matches, heading)| viewer_line(line, &matches, heading)).collect();
+            // Never wrapped, which would break the layout: it moves sideways.
+            f.render_widget(Paragraph::new(lines).scroll((0, v.x.min(u16::MAX as usize) as u16)), inner);
+        }
+    }
+    inner
+}
+
+/// A line of a document, with what was searched for highlighted.
+fn viewer_line<'a>(line: &'a str, matches: &[std::ops::Range<usize>], heading: bool) -> Line<'a> {
+    if heading {
+        return Line::raw(line).fg(t().overlay);
+    }
+    let mut spans = Vec::new();
+    let mut at = 0;
+    for m in matches {
+        spans.push(Span::raw(&line[at..m.start]));
+        spans.push(Span::styled(&line[m.clone()], Style::new().fg(t().surface).bg(t().accent)));
+        at = m.end;
+    }
+    spans.push(Span::raw(&line[at..]));
+    Line::from(spans)
+}
+
+/// The folders, the list and the message (or the one being written).
+fn draw_panes(f: &mut Frame, app: &mut App, main: Rect) {
     let [side, right] =
         Layout::horizontal([Constraint::Length(app.cfg.ui.sidebar_width), Constraint::Fill(1)]).areas(main);
 
@@ -143,7 +200,9 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     } else {
         draw_list(f, app, right);
     }
-    draw_status(f, app, status);
+}
+
+fn draw_popups(f: &mut Frame, app: &App) {
     if let Some(p) = app.compose.as_ref().and_then(|c| c.picker.as_ref()) {
         draw_file_picker(f, p);
     }
@@ -158,16 +217,6 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     }
     if let Mode::Card(lines) = &app.mode {
         draw_popup(f, " OpenPGP card (any key to close) ", lines);
-    }
-    if let Some(s) = app.selection {
-        let text = draw_selection(f, &s);
-        if s.done {
-            app.selection = None;
-            if !text.is_empty() {
-                app.status = format!("copied {} characters", text.chars().count());
-                app.copied = Some(text);
-            }
-        }
     }
 }
 
@@ -840,11 +889,19 @@ fn draw_status(f: &mut Frame, app: &App, area: Rect) {
             Span::raw("█"),
             Span::raw("  (enter opens, esc cancels)").fg(t().overlay),
         ]),
+        Mode::Viewer(v) if v.typing.is_some() => {
+            let typed = v.typing.iter().map(|q| Span::raw(q.clone()));
+            Line::from_iter([Span::styled("/", Style::new().fg(t().accent).bold())].into_iter().chain(typed).chain([Span::raw("█")]))
+        }
         _ if !app.status.is_empty() => {
             let st = &app.status;
             let color = if st.starts_with("error") || st.contains("failed") { t().error } else { t().text };
             Line::from(vec![Span::styled(" ● ", Style::new().fg(t().accent)), Span::styled(st.clone(), Style::new().fg(color))])
         }
+        Mode::Viewer(v) if matches!(v.content, Content::Text(_)) => {
+            hints(&[("↑↓", "scroll"), ("←→", "sideways"), ("/", "search"), ("n/N", "next/previous match"), ("o", "open elsewhere"), ("q", "close")])
+        }
+        Mode::Viewer(_) => hints(&[("o", "open elsewhere"), ("q", "close")]),
         _ if app.compose.as_ref().is_some_and(|c| c.picker.is_some()) => hints(&[
             ("type", "filter"),
             ("↑↓", "move"),
@@ -1068,7 +1125,7 @@ fn draw_attachments_popup(f: &mut Frame, app: &App, sel: usize) {
     let rows: Vec<(String, String)> = list.iter().map(|a| (a.name.clone(), human_size(a.size()))).collect();
     // Wide enough for the hints; names fill the row so the highlight does too.
     let longest = rows.iter().map(|r| r.0.chars().count()).max().unwrap_or(10).min(60);
-    let w = ((longest + 16) as u16).max(52).min(area.width);
+    let w = ((longest + 16) as u16).max(62).min(area.width);
     let name_w = (w as usize).saturating_sub(16);
     let h = (rows.len() as u16 + 4).min(area.height);
     let rect = Rect::new(area.x + (area.width - w) / 2, area.y + (area.height - h) / 2, w, h);
@@ -1086,7 +1143,11 @@ fn draw_attachments_popup(f: &mut Frame, app: &App, sel: usize) {
         })
         .collect();
     lines.push(Line::raw(""));
-    lines.push(hints(&[("enter", "save"), ("a", "save all"), ("o", "open"), ("esc", "close")]));
+    let mut keys = vec![("enter", "save"), ("a", "save all"), ("o", "open"), ("esc", "close")];
+    if app.cfg.ui.attachment_viewer {
+        keys.insert(3, ("O", "open elsewhere"));
+    }
+    lines.push(hints(&keys));
     f.render_widget(Clear, rect);
     f.render_widget(Paragraph::new(lines).style(popup_bg()).block(pane(" Attachments → ~/Downloads ".into(), true)), rect);
 }
@@ -1330,6 +1391,133 @@ mod smoke {
             h.screen();
             h
         }
+    }
+
+    /// Opens the photo message, its attachment replaced by `data` if given,
+    /// and presses `s`, `o` with the viewer turned on.
+    fn viewing(data: Option<(&str, Vec<u8>)>) -> Harness {
+        let mut h = Harness::new();
+        h.app.cfg.ui.attachment_viewer = true;
+        h.until("list", |a| a.envelopes.len() == 4 && !a.loading);
+        h.select_subject("Foto del degradado");
+        h.key(KeyCode::Enter);
+        h.until("message", |a| a.reader.as_ref().is_some_and(|r| r.view.is_some()));
+        if let Some((name, data)) = data {
+            let a = &mut h.app.reader.as_mut().unwrap().view.as_mut().unwrap().attachments[0];
+            (a.name, a.mime, a.data) = (name.into(), "application/pdf".into(), data);
+        }
+        h.key(KeyCode::Char('s'));
+        h.key(KeyCode::Char('o'));
+        h.until("viewer", |a| matches!(&a.mode, Mode::Viewer(v) if !matches!(v.content, crate::viewer::Content::Loading)));
+        h
+    }
+
+    #[test]
+    fn image_fills_the_window() {
+        let mut h = viewing(None);
+        let screen = h.screen();
+        assert!(screen.lines().next().unwrap().contains("degradado.png · "), "{screen}");
+        let filled = screen.lines().filter(|l| l.contains('▀') || l.contains('▄')).count();
+        assert!(filled >= 25, "{filled} of 28 rows:\n{screen}");
+        h.key(KeyCode::Char('q'));
+        assert!(matches!(h.app.mode, Mode::Normal));
+        assert!(h.screen().contains("Foto del degradado"), "back in the message");
+    }
+
+    #[test]
+    fn pdf_scrolls_and_searches() {
+        use crate::viewer::tests::{has_pdftotext, pdf};
+        if !has_pdftotext() {
+            return;
+        }
+        let wide = format!("{}FarRight", "-".repeat(200));
+        let first: Vec<_> = (1..60).map(|i| (50, 780 - 12 * i, "row")).chain([(50, 780, wide.as_str())]).collect();
+        let mut h = viewing(Some(("bill.pdf", pdf(&[&first, &[(50, 700, "Total 99")]]))));
+        let top = h.screen();
+        assert!(top.contains("bill.pdf · page 1/2 · columns 1–98 of "), "{top}");
+        assert!(top.contains("── page 1 of 2 ──") && !top.contains("FarRight") && !top.contains("Total"), "{top}");
+
+        h.key(KeyCode::Char('/'));
+        h.app.on_event(Event::Input(crossterm::event::Event::Paste("farright".into())));
+        assert!(h.screen().lines().last().unwrap().contains("/farright█"));
+        h.key(KeyCode::Enter);
+        let found = h.screen();
+        assert!(found.contains("FarRight") && found.contains("“farright” 1 of 1 lines"), "moved sideways: {found}");
+
+        h.key(KeyCode::Char('/'));
+        for c in "total".chars() {
+            h.key(KeyCode::Char(c)); // the o is text here, not a command
+        }
+        h.key(KeyCode::Enter);
+        let found = h.screen();
+        assert!(found.contains("Total 99") && found.contains("page 1–2/2") && found.contains("columns 1–98"), "{found}");
+
+        h.key(KeyCode::Char('g'));
+        h.key(KeyCode::Right);
+        let moved = h.screen();
+        assert!(moved.contains("page 1/2") && moved.contains("columns 9–106"), "{moved}");
+        h.key(KeyCode::Char('/'));
+        h.key(KeyCode::Char('z'));
+        h.key(KeyCode::Enter);
+        assert!(h.screen().contains("“z” not found"));
+        h.key(KeyCode::Esc);
+        assert!(matches!(h.app.mode, Mode::Normal));
+    }
+
+    #[test]
+    fn attachments_open_in_another_program() {
+        let mut h = viewing(None);
+        let data = h.app.saveable_attachments()[0].data.clone();
+        let dir = tempfile::tempdir().unwrap();
+        // Takes the private copy away, so the test leaves none behind.
+        h.app.cfg.ui.open_command = format!("mv -t {}", dir.path().display());
+        let taken = |from: &str| {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            loop {
+                let copy = std::fs::read_dir(dir.path()).unwrap().next().map(|f| f.unwrap().path());
+                if let Some(p) = copy.filter(|p| std::fs::read(p).unwrap() == data) {
+                    return std::fs::remove_file(p).unwrap();
+                }
+                assert!(Instant::now() < deadline, "no copy from {from}");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
+
+        assert!(h.screen().lines().last().unwrap().contains("o open elsewhere"));
+        h.key(KeyCode::Char('o'));
+        assert!(h.app.status.starts_with("opening "), "{}", h.app.status);
+        assert!(matches!(h.app.mode, Mode::Viewer(_)), "the viewer stays open");
+        taken("the viewer");
+
+        h.key(KeyCode::Char('q'));
+        h.key(KeyCode::Char('s'));
+        assert!(h.screen().contains("O open elsewhere  esc close"), "the hints fit");
+        h.key(KeyCode::Char('O'));
+        assert!(matches!(h.app.mode, Mode::Normal), "without the viewer");
+        taken("the list");
+
+        h.app.cfg.ui.attachment_viewer = false;
+        h.key(KeyCode::Char('s'));
+        assert!(h.screen().contains("o open  esc close"), "one way to open is enough");
+        h.key(KeyCode::Char('o'));
+        assert!(matches!(h.app.mode, Mode::Normal), "turned off");
+        taken("the list, turned off");
+    }
+
+    #[test]
+    fn a_result_for_a_closed_viewer_is_dropped() {
+        let mut h = viewing(None);
+        h.app.on_event(Event::Viewed { ticket: 0, result: Err("late".into()) });
+        assert!(!h.screen().contains("late"));
+    }
+
+    #[test]
+    fn a_link_that_does_not_open_says_so() {
+        let mut h = Harness::newsletter();
+        h.app.cfg.ui.open_command = "false".into();
+        h.app.open_link("1");
+        assert!(h.app.status.starts_with("opening "), "{}", h.app.status);
+        h.until("failure", |a| a.status.starts_with("error: false failed (exit status: 1): no message · http"));
     }
 
     #[test]

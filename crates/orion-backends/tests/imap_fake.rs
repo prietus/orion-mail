@@ -70,9 +70,11 @@ fn imap_full_flow() {
     // Mailboxes: INBOX first, then Sent (\Sent, UTF-7 name), \Noselect skipped.
     let mbs = b.mailboxes().unwrap();
     let names: Vec<&str> = mbs.iter().map(|m| m.name.as_str()).collect();
-    assert_eq!(names, ["INBOX", "Envíados", "Archivo", "Archivo/2024"]);
+    assert_eq!(names, ["INBOX", "Envíados", "[Gmail]/Alle Nachrichten", "Archivo", "Archivo/2024"]);
     assert_eq!((mbs[0].total, mbs[0].unread), (3, 2));
     assert_eq!(mbs[1].id, "Env&AO0-ados");
+    // Gmail's archive is All Mail, in any language, before a folder with a usual name.
+    assert_eq!(b.archive_mailbox().unwrap().as_deref(), Some("[Gmail]/Alle Nachrichten"));
 
     // Full sync.
     let SyncResult::Full { envelopes, state } = b.sync("INBOX", None, &none, &mut |_| {}).unwrap() else { panic!("expected Full") };

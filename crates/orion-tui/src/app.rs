@@ -712,6 +712,7 @@ impl App {
         }
         self.status = match &how {
             crate::worker::Removal::Trash => "moving to the Trash…".into(),
+            crate::worker::Removal::Archive => "archiving…".into(),
             crate::worker::Removal::Forever => "deleting…".into(),
             crate::worker::Removal::MoveTo(_) => "moving…".into(),
         };
@@ -1380,6 +1381,10 @@ impl App {
                     self.ask_delete_forever(id, key);
                 }
             }
+            Archive => match (self.target_message(), self.current.clone()) {
+                (Some(id), Some(key)) => self.remove_message(id, key, crate::worker::Removal::Archive),
+                _ => self.status = "no message to archive".into(),
+            },
             MoveTo => {
                 if let (Some(id), Some(key)) = (self.target_message(), self.current.clone()) {
                     self.mode = Mode::MoveTo { id, key, filter: String::new(), sel: 0 };

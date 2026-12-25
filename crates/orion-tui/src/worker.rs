@@ -17,6 +17,9 @@ use orion_store::Store;
 pub enum Removal {
     /// Into the account's Trash (refused if there is none, or already there).
     Trash,
+    /// Marked read and into the account's archive (refused if there is none,
+    /// or already there).
+    Archive,
     /// Deleted for good.
     Forever,
     /// Into another mailbox (its id).
@@ -705,6 +708,18 @@ impl Worker {
                 Ok(Some(trash)) if trash != mailbox => self.backend.move_messages(mailbox, &ids, &trash).map(|_| Some(trash)).map_err(|e| e.to_string()),
                 Ok(Some(_)) => Err("already in the Trash: D deletes it for good".into()),
                 Ok(None) => Err("this account has no Trash: D deletes it for good".into()),
+                Err(e) => Err(e.to_string()),
+            },
+            Removal::Archive => match self.backend.archive_mailbox() {
+                // Read first: the message gets another id where it lands.
+                Ok(Some(archive)) if archive != mailbox => self
+                    .backend
+                    .set_flag(mailbox, &ids, Flag::Seen, true)
+                    .and_then(|_| self.backend.move_messages(mailbox, &ids, &archive))
+                    .map(|_| Some(archive))
+                    .map_err(|e| e.to_string()),
+                Ok(Some(_)) => Err("already in the archive".into()),
+                Ok(None) => Err("this account has no archive folder: m moves it to any folder".into()),
                 Err(e) => Err(e.to_string()),
             },
             Removal::Forever => self.backend.delete_messages(mailbox, &ids).map(|_| None).map_err(|e| e.to_string()),

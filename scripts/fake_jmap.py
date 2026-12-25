@@ -19,6 +19,7 @@ MAILBOXES = [
     {"id": "mb-inbox", "name": "Inbox", "parentId": None, "role": "inbox"},
     {"id": "mb-drafts", "name": "Drafts", "parentId": None, "role": "drafts"},
     {"id": "mb-sent", "name": "Sent", "parentId": None, "role": "sent"},
+    {"id": "mb-archive", "name": "Archive", "parentId": None, "role": "archive"},
     {"id": "mb-lists", "name": "Lists", "parentId": None, "role": None},
     {"id": "mb-rust", "name": "rust", "parentId": "mb-lists", "role": None},
 ]
@@ -102,12 +103,12 @@ def email_set(args):
             not_updated[eid] = {"type": "notFound"}
             continue
         for k, v in patch.items():
-            if k.startswith("keywords/"):
-                kw = k.split("/", 1)[1]
+            field, _, key = k.partition("/")
+            if field in ("keywords", "mailboxIds"):
                 if v is None:
-                    e["keywords"].pop(kw, None)
+                    e[field].pop(key, None)
                 else:
-                    e["keywords"][kw] = True
+                    e[field][key] = True
         updated[eid] = None
     return {"accountId": ACCOUNT, "oldState": "e1", "newState": "e2", "updated": updated, "notUpdated": not_updated}
 

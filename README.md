@@ -159,6 +159,9 @@ yourself; answering an encrypted message starts with encryption on.
   to `~/Downloads`, `a` saves all, `o` opens one with `open_command`. Names
   from the message are sanitised (no paths, no hidden files) and existing
   files are never overwritten ("name (1).pdf").
+- **Archive**: `a` marks the message read and moves it to the account's archive
+  (IMAP special-use `\Archive` or the usual names, Gmail's All Mail, JMAP role
+  `archive`); without one it refuses, nothing is created.
 - **Delete and move**: `d` moves the message to the account's Trash (IMAP
   special-use `\Trash` or the usual names, JMAP role `trash`; inside the Trash
   or Spam it asks to delete for good instead), `D` deletes for good after

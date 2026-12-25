@@ -177,13 +177,15 @@ fn imap_delete_and_move_against_dovecot() {
     for s in ["Keep", "To trash", "To archive", "Gone"] {
         dv.deliver(None, s, "body");
     }
-    // No Trash yet: nothing is created, `d` must refuse.
-    assert_eq!(ImapBackend::new(dv.imap_config(PASSWORD)).unwrap().trash_mailbox().unwrap(), None);
+    // No Trash or archive yet: nothing is created, `d` and `a` must refuse.
+    let mut bare = ImapBackend::new(dv.imap_config(PASSWORD)).unwrap();
+    assert_eq!((bare.trash_mailbox().unwrap(), bare.archive_mailbox().unwrap()), (None, None));
     // (Folders made on disk are seen by sessions opened afterwards.)
     dv.create_folder("Trash");
     dv.create_folder("Archive");
     let mut b = ImapBackend::new(dv.imap_config(PASSWORD)).unwrap();
     assert_eq!(b.trash_mailbox().unwrap().as_deref(), Some("Trash"));
+    assert_eq!(b.archive_mailbox().unwrap().as_deref(), Some("Archive"));
 
     let by_subject = |b: &mut ImapBackend, mb: &str| -> Vec<(String, MessageId)> {
         let mut v: Vec<_> = b.envelopes(mb).unwrap().into_iter().map(|e| (e.subject, e.id)).collect();

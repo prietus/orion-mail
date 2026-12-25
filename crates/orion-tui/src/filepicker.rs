@@ -121,6 +121,12 @@ impl FilePicker {
         Outcome::Attach(paths)
     }
 
+    /// Pasted text: a path (a file dropped on the terminal) or part of a name.
+    pub fn paste(&mut self, line: &str) {
+        self.filter.push_str(line);
+        self.sel = 0;
+    }
+
     pub fn key(&mut self, ev: KeyEvent) -> Outcome {
         let ctrl = ev.modifiers.contains(KeyModifiers::CONTROL);
         let n = self.visible().len();

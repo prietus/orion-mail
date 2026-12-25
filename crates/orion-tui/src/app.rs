@@ -4,7 +4,8 @@
 use std::collections::HashMap;
 use std::sync::mpsc::Sender;
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use ratatui::layout::{Position, Rect};
 use ratatui::widgets::{ListState, TableState};
 use ratatui_image::picker::Picker;
 use ratatui_image::protocol::StatefulProtocol;
@@ -119,6 +120,40 @@ pub struct ImageSlot {
     pub state: Option<Result<StatefulProtocol, String>>,
 }
 
+/// Where things were last drawn: what the mouse points at. A pane that is not
+/// shown is an empty area.
+#[derive(Default)]
+pub struct Screen {
+    pub full: Rect,
+    pub sidebar: Rect,
+    /// For each row of the sidebar, its folder (index into `App::sidebar`).
+    pub folders: Vec<Option<usize>>,
+    pub list: Rect,
+    /// Rows a message takes in the list.
+    pub list_row: u16,
+    /// The open message or the one being written.
+    pub message: Rect,
+    /// The part of `message` below its headers, and the first line shown there.
+    pub body: Rect,
+    pub body_line: usize,
+}
+
+impl Screen {
+    fn pane_at(&self, at: Position) -> Option<(Focus, Rect)> {
+        [(Focus::Sidebar, self.sidebar), (Focus::List, self.list), (Focus::Reader, self.message)].into_iter().find(|(_, area)| area.contains(at))
+    }
+}
+
+/// Text being selected with the mouse, inside one pane.
+#[derive(Debug, Clone, Copy)]
+pub struct Selection {
+    pub area: Rect,
+    pub from: Position,
+    pub to: Position,
+    /// The button was released: the next frame copies it.
+    pub done: bool,
+}
+
 pub struct App {
     pub cfg: Config,
     pub gpg: Option<orion_crypto::Gpg>,
@@ -173,6 +208,10 @@ pub struct App {
     pub threads: bool,
     /// Address book for suggestions ([contacts] sources), loaded at startup.
     pub contacts: Vec<crate::contacts::Contact>,
+    pub screen: Screen,
+    pub selection: Option<Selection>,
+    /// Text the main loop must hand to the clipboard.
+    pub copied: Option<String>,
 }
 
 impl App {
@@ -214,6 +253,9 @@ impl App {
             native: 0,
             related: None,
             foreign: HashMap::new(),
+            screen: Screen::default(),
+            selection: None,
+            copied: None,
         };
         app.threads = threads;
         app
@@ -246,6 +288,8 @@ impl App {
     pub fn on_event(&mut self, ev: Event) {
         match ev {
             Event::Input(crossterm::event::Event::Key(k)) if k.kind == crossterm::event::KeyEventKind::Press => self.on_key(k),
+            Event::Input(crossterm::event::Event::Mouse(m)) => self.on_mouse(m),
+            Event::Input(crossterm::event::Event::Paste(text)) => self.on_paste(&text),
             Event::Input(_) => {}
             Event::Mailboxes { account, list } => self.on_mailboxes(account, list),
             Event::Envelopes { account, mailbox, envelopes, from_cache } => {
@@ -1310,6 +1354,149 @@ impl App {
         }
     }
 
+    /// A click acts when the button is released where it was pressed;
+    /// otherwise it was a drag, which selects text.
+    fn on_mouse(&mut self, ev: MouseEvent) {
+        let at = Position::new(ev.column, ev.row);
+        match ev.kind {
+            MouseEventKind::Down(MouseButton::Left) => {
+                // Popups lie over several panes.
+                let over_panes = matches!(self.mode, Mode::Normal | Mode::Search(_)) && self.compose.as_ref().is_none_or(|c| c.picker.is_none());
+                let area = self.screen.pane_at(at).filter(|_| over_panes).map_or(self.screen.full, |(_, area)| area);
+                self.selection = Some(Selection { area, from: at, to: at, done: false });
+            }
+            MouseEventKind::Drag(MouseButton::Left) | MouseEventKind::Up(MouseButton::Left) => {
+                let Some(s) = &mut self.selection else { return };
+                s.to = Position::new(
+                    at.x.clamp(s.area.x, s.area.right().saturating_sub(1).max(s.area.x)),
+                    at.y.clamp(s.area.y, s.area.bottom().saturating_sub(1).max(s.area.y)),
+                );
+                if matches!(ev.kind, MouseEventKind::Up(_)) {
+                    s.done = true;
+                    if s.from == s.to {
+                        self.selection = None;
+                        self.on_click(at);
+                    }
+                }
+            }
+            MouseEventKind::ScrollDown => self.on_wheel(at, 1),
+            MouseEventKind::ScrollUp => self.on_wheel(at, -1),
+            _ => {}
+        }
+    }
+
+    fn on_click(&mut self, at: Position) {
+        match self.mode {
+            // As any key does.
+            Mode::Help | Mode::Card(_) => {
+                self.mode = Mode::Normal;
+                return;
+            }
+            Mode::Search(_) => self.mode = Mode::Normal,
+            Mode::Normal => {}
+            _ => return,
+        }
+        if self.compose.is_some() {
+            return;
+        }
+        let Some((pane, area)) = self.screen.pane_at(at) else { return };
+        let row = (at.y - area.y) as usize;
+        self.status.clear();
+        match pane {
+            Focus::Sidebar => {
+                let Some(folder) = self.screen.folders.get(self.sidebar_state.offset() + row).copied().flatten() else { return };
+                self.sidebar_sel = folder;
+                self.focus = Focus::Sidebar;
+                self.on_action(Action::Open);
+            }
+            // The first click selects (and previews), one on the selected message opens it.
+            Focus::List => {
+                let clicked = self.list_state.offset() + row / self.screen.list_row.max(1) as usize;
+                if clicked >= self.visible.len() {
+                    return;
+                }
+                self.focus = Focus::List;
+                if self.list_state.selected() == Some(clicked) {
+                    self.on_action(Action::Open);
+                } else {
+                    self.list_state.select(Some(clicked));
+                    self.schedule_preview();
+                }
+            }
+            Focus::Reader => {
+                let Some(r) = &self.reader else { return };
+                let id = r.id;
+                let link = r.body.as_ref().filter(|_| self.screen.body.contains(at)).and_then(|b| {
+                    b.link_at(self.screen.body_line + (at.y - self.screen.body.y) as usize, (at.x - self.screen.body.x) as usize)
+                });
+                if self.focus != Focus::Reader {
+                    self.focus = Focus::Reader;
+                    self.on_preview_read(id);
+                }
+                if let Some(n) = link {
+                    self.open_link(&(n + 1).to_string());
+                    match self.links().get(n) {
+                        Some(url) if crate::body::safe_url(url) => {
+                            self.copied = Some(url.clone());
+                            self.status.push_str(" · copied");
+                        }
+                        _ => {} // `open_link` has said why
+                    }
+                }
+            }
+        }
+    }
+
+    /// The wheel moves what is under the pointer; `delta` is 1 (down) or -1.
+    fn on_wheel(&mut self, at: Position, delta: i32) {
+        let popup = matches!(self.mode, Mode::MoveTo { .. } | Mode::Attachments { .. });
+        if !popup && !matches!(self.mode, Mode::Normal | Mode::Search(_)) {
+            return;
+        }
+        if popup || self.compose.is_some() {
+            let arrow = if delta > 0 { KeyCode::Down } else { KeyCode::Up };
+            return self.on_key(KeyEvent::new(arrow, KeyModifiers::NONE));
+        }
+        match self.screen.pane_at(at) {
+            Some((Focus::Reader, _)) => self.scroll_pane(Focus::Reader, 3 * delta),
+            // It moves the pane's selection, so the keys go there too.
+            Some((pane, _)) => {
+                self.focus = pane;
+                self.scroll(delta);
+            }
+            None => {}
+        }
+    }
+
+    fn on_paste(&mut self, text: &str) {
+        // Terminals send the end of a line as the Enter key does.
+        let text = text.replace("\r\n", "\n").replace('\r', "\n");
+        let line = crate::compose_panel::one_line(&text, " ");
+        match &mut self.mode {
+            Mode::Search(q) => {
+                q.push_str(&line);
+                self.filter = q.clone();
+                self.refresh_visible();
+            }
+            Mode::OpenLink(q) => q.extend(line.chars().filter(char::is_ascii_digit)),
+            Mode::Pin { pin, .. } => pin.push_str(&line),
+            Mode::MoveTo { filter, sel, .. } => {
+                filter.push_str(&line);
+                *sel = 0;
+            }
+            Mode::Normal => match self.compose.as_mut().filter(|c| !c.sending) {
+                Some(crate::compose_ui::Compose { picker: Some(p), .. }) => p.paste(&line),
+                Some(crate::compose_ui::Compose { panel: Some(p), confirm_discard, .. }) => {
+                    *confirm_discard = false;
+                    p.paste(&text, &self.contacts);
+                }
+                _ => self.status = "nothing here takes pasted text".into(),
+            },
+            // A question or a list: pasted text is no answer.
+            _ => {}
+        }
+    }
+
     fn on_action(&mut self, action: Action) {
         use Action::*;
         match action {
@@ -1499,7 +1686,11 @@ impl App {
     }
 
     fn scroll(&mut self, delta: i32) {
-        match self.focus {
+        self.scroll_pane(self.focus, delta);
+    }
+
+    fn scroll_pane(&mut self, pane: Focus, delta: i32) {
+        match pane {
             Focus::Sidebar => {
                 if self.sidebar.is_empty() {
                     return;

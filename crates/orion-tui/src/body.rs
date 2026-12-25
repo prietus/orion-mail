@@ -149,6 +149,18 @@ impl Body {
         }
     }
 
+    /// The link (index into `links`) at a cell of the laid-out body: its text
+    /// or its line in the footer.
+    pub fn link_at(&self, line: usize, col: usize) -> Option<usize> {
+        let lines = &self.rendered().lines;
+        let mut end = 0;
+        let span = lines.get(line)?.spans.iter().find(|s| {
+            end += Span::raw(s.text.as_str()).width();
+            col < end
+        })?;
+        span.style.link.or_else(|| line.checked_sub(lines.len() - self.links.len()))
+    }
+
     /// Width (in cells) of the latest layout.
     pub fn width(&self) -> Option<u16> {
         self.cache.as_ref().map(|c| c.0)

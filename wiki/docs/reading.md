@@ -112,6 +112,23 @@ File names coming from a message are sanitised (`../../.bashrc` is saved as
 Links are numbered `[1]`, `[2]`… in the text. `o`, the number and `Enter`
 opens one with `open_command` (http, https and mailto only).
 
+## Mouse
+
+| Mouse | What it does |
+|---|---|
+| wheel | in a message, scroll it; in the lists, move the selection |
+| click a folder | open it |
+| click a message | select it; click it again to open it |
+| click a link | open it, as `o` does |
+| drag | copy the text, within one pane |
+
+Copying asks the terminal to do it (OSC 52), so it also works over SSH; the
+terminal has to allow it. In tmux that needs `set -g mouse on` and
+`set -g set-clipboard on`.
+
+`[ui] mouse = false` leaves the mouse to the terminal. With it on, most
+terminals still select text themselves with `Shift` held down.
+
 ## Reloading
 
 `Ctrl-R` (or `F5`) checks every account now. With IMAP IDLE new mail usually

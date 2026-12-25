@@ -9,7 +9,7 @@
 
 use std::io::Read;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 use orion_core::model::Attachment;
@@ -159,19 +159,7 @@ pub fn render(browser: &str, html: &str, width: u32) -> Result<Snapshot, String>
         }
         s
     });
-    let start = Instant::now();
-    loop {
-        match child.try_wait() {
-            Ok(Some(_)) => break,
-            Ok(None) if start.elapsed() > TIMEOUT => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(format!("{browser} took more than {}s", TIMEOUT.as_secs()));
-            }
-            Ok(None) => std::thread::sleep(Duration::from_millis(50)),
-            Err(e) => return Err(e.to_string()),
-        }
-    }
+    wait(&mut child, browser, TIMEOUT)?;
     let log = reader.join().unwrap_or_default();
     let img = image::open(&shot).map_err(|_| {
         let last = log.lines().rfind(|l| !l.contains("dbus") && !l.trim().is_empty()).unwrap_or("no screenshot written").to_string();
@@ -182,6 +170,22 @@ pub fn render(browser: &str, html: &str, width: u32) -> Result<Snapshot, String>
     let mut png = Vec::new();
     image::DynamicImage::ImageRgb8(img).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).map_err(|e| e.to_string())?;
     Ok(Snapshot { png, size })
+}
+
+/// Waits for a program to end; kills it if it takes longer than `timeout`.
+pub fn wait(child: &mut Child, name: &str, timeout: Duration) -> Result<ExitStatus, String> {
+    let start = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return Ok(status),
+            Ok(None) if start.elapsed() > timeout => {
+                child.kill().and_then(|_| child.wait()).map_err(|e| format!("could not stop {name}: {e}"))?;
+                return Err(format!("{name} took more than {}s", timeout.as_secs()));
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(20)),
+            Err(e) => return Err(format!("{name}: {e}")),
+        }
+    }
 }
 
 /// The viewport is taller than most messages: drop the empty rows at the

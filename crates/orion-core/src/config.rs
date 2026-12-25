@@ -57,7 +57,8 @@ pub struct UiConfig {
     /// A coloured chip with the sender's initials before each message (the
     /// same person always gets the same colour).
     pub avatars: bool,
-    /// Program used to open links (receives the URL as its last argument).
+    /// Program used to open links and the attachments Orion cannot show
+    /// (receives the URL or path as its last argument).
     pub open_command: String,
     /// Editor for writing mail (may include arguments, e.g. "code --wait").
     /// Default: $VISUAL, $EDITOR, then the first installed of nano, nvim, vim, vi.

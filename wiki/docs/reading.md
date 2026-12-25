@@ -101,7 +101,16 @@ IMAP uses `UID MOVE` when the server supports it, else copy + `\Deleted` +
 |---|---|
 | `Enter` | save it to `~/Downloads` |
 | `a` | save them all |
-| `o` | open it with its program (`xdg-open`) |
+| `o` | show it (PDF, image), or open it with `open_command` (anything else) |
+
+A PDF is shown as text with its layout kept: lines are never wrapped, so wide
+pages scroll sideways. A scanned PDF has no text to show; save it instead.
+
+| Key in the viewer | What it does |
+|---|---|
+| arrows, `PgUp`/`PgDn`, `g`/`G`, mouse wheel | scroll |
+| `/`, then `n`/`N` | search, next and previous match |
+| `q`, `Esc` | back to the message |
 
 File names coming from a message are sanitised (`../../.bashrc` is saved as
 `bashrc` inside Downloads) and existing files are never overwritten

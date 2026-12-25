@@ -84,6 +84,10 @@ pub enum Event {
     Code { account: usize, from: String, subject: String, code: String },
     FlagFailed { account: usize, mailbox: String, ids: Vec<MessageId>, flag: Flag, on: bool },
     Image { id: MessageId, attachment: usize, result: Result<image::DynamicImage, String> },
+    /// An attachment is ready for the viewer that asked for it.
+    Viewed { ticket: u64, result: Result<crate::viewer::Loaded, String> },
+    /// `open_command` ended badly, or complained, opening `what`.
+    OpenProblem { what: String, problem: String },
     Card(Result<Option<orion_crypto::CardInfo>, String>),
     /// Result of importing a sender's key.
     KeyImported(Result<String, String>),

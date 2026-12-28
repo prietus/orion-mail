@@ -56,8 +56,8 @@ pub enum Event {
     Preview { seq: u64 },
     /// A previewed message has been shown long enough to count as read.
     PreviewRead { id: MessageId },
-    /// Browser rendering of a message (PNG, pixel size).
-    Snapshot { id: MessageId, result: Result<(Vec<u8>, (u32, u32)), String> },
+    /// Browser rendering of a message.
+    Snapshot { id: MessageId, result: Result<crate::snapshot::Snapshot, String> },
     /// Your sent mail (`mailbox`), to place your replies in conversations.
     Related { account: usize, mailbox: String, envelopes: Vec<Envelope> },
     /// Result of emptying a mailbox.
@@ -103,7 +103,7 @@ pub enum Event {
         /// View it was made for: a late result for another view is dropped.
         mode: crate::body::BodyMode,
         key: crate::body::InlineKey,
-        result: Result<Box<ratatui_image::sliced::SlicedProtocol>, String>,
+        image: crate::body::InlineImage,
     },
 }
 

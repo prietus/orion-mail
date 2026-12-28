@@ -21,12 +21,16 @@ Orion lays out HTML itself (no w3m or lynx) for the terminal grid:
 ## The original view
 
 A terminal grid cannot show a newsletter exactly as designed — fonts, sizes,
-pixel positions. **`V`** draws the HTML with headless Chromium into an image
-and shows it with sixel/kitty graphics. `V` again goes back.
+pixel positions. **`V`** draws the HTML with headless Chromium. `V` again
+goes back.
 
-- It is an **image**: text cannot be selected, but every link carries its
-  number in a small badge where it is, so `o` + number opens it, just like in
-  the text view (`[ui] link_markers = false` hides the badges).
+- With kitty, sixel or iTerm2 graphics it is an exact **image**, whose text
+  cannot be selected. With *halfblocks* the layout, colours and pictures are
+  the browser's, but the text is **real text of the terminal**, one size, and
+  can be selected; a new window width draws it again.
+- Every link carries its number in a small badge where it is, so `o` + number
+  opens it, just like in the text view (`[ui] link_markers = false` hides the
+  badges).
 - It needs `chromium` (or set `[ui] html_renderer` to another browser).
 - It is **offline and locked down**: scripts are removed, a
   Content-Security-Policy forbids scripts and every network load, Chromium
@@ -60,7 +64,7 @@ Images  17 on the internet, not loaded · L: load (the sender will know you open
 | kitty, ghostty, WezTerm | kitty | the smoothest scrolling |
 | foot | sixel | each scroll step redraws the image; Orion batches the steps |
 | xterm | sixel | needs sixel enabled |
-| others | halfblocks | coloured characters, always works |
+| others | halfblocks | block characters (halves, quarters, eighths of a cell) in the two colours that fit best; always works |
 
 `[ui] image_protocol` forces one (`"auto"`, `"kitty"`, `"sixel"`, `"iterm2"`,
 `"halfblocks"`, `"none"`).

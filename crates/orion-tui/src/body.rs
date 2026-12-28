@@ -4,13 +4,20 @@
 use std::collections::HashMap;
 use std::io::Cursor;
 
+use ratatui::buffer::Buffer;
+use ratatui::layout::Size;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
+use ratatui_image::picker::Picker;
 use ratatui_image::sliced::SlicedProtocol;
+use ratatui_image::Resize;
 
 use orion_core::config::HtmlColors;
 use orion_core::model::MessageView;
 use orion_html::{LayoutOptions, Rendered, StyledLine};
+
+use crate::mosaic::{self, TextRun};
+use crate::snapshot::Snapshot;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BodyMode {
@@ -26,7 +33,27 @@ pub type InlineKey = (usize, u16, u16);
 pub enum InlineImage {
     Pending,
     Ready(Box<SlicedProtocol>),
+    /// Made of characters.
+    Blocks(Buffer),
     Failed(String),
+}
+
+impl InlineImage {
+    /// An image file at the size the layout gave it, with `text` over it if
+    /// it is made of characters.
+    pub fn new(picker: &Picker, file: &[u8], size: Size, text: &[TextRun]) -> InlineImage {
+        let image = match image::load_from_memory(file) {
+            Ok(i) => i,
+            Err(e) => return InlineImage::Failed(e.to_string()),
+        };
+        if mosaic::needed(picker) {
+            return InlineImage::Blocks(mosaic::encode(&image, size, picker.font_size(), true, mosaic::background(Some(picker)), text));
+        }
+        match SlicedProtocol::new_with_resize(picker, image, size, Resize::Fit(None)) {
+            Ok(p) => InlineImage::Ready(Box::new(p)),
+            Err(e) => InlineImage::Failed(e.to_string()),
+        }
+    }
 }
 
 pub struct Body {
@@ -37,8 +64,8 @@ pub struct Body {
     pub cache: Option<(u16, BodyMode, Rendered)>,
     pub links: Vec<String>,
     pub inline: HashMap<InlineKey, InlineImage>,
-    /// Browser rendering of the HTML (PNG and its pixel size), once made.
-    pub snapshot: Option<(Vec<u8>, (u32, u32))>,
+    /// Browser rendering of the HTML, once made.
+    pub snapshot: Option<Snapshot>,
     snapshot_doc: Option<orion_html::Doc>,
 }
 
@@ -93,12 +120,25 @@ impl Body {
         true
     }
 
-    /// Shows the browser rendering (`Some`) or goes back to the HTML view.
-    pub fn set_original(&mut self, snapshot: Option<(Vec<u8>, (u32, u32))>) {
-        if let Some(s) = snapshot {
-            self.snapshot = Some(s);
-        }
-        self.mode = if self.mode == BodyMode::Original || self.snapshot.is_none() { BodyMode::Html } else { BodyMode::Original };
+    /// The browser rendering is shown the first time it is ready; a new one
+    /// (for another width) takes its place, and none ends the original view.
+    pub fn set_snapshot(&mut self, snapshot: Option<Snapshot>) {
+        let mode = match (&self.snapshot, &snapshot) {
+            (None, Some(_)) => BodyMode::Original,
+            (_, None) if self.mode == BodyMode::Original => BodyMode::Html,
+            _ => self.mode,
+        };
+        self.snapshot = snapshot;
+        self.show(mode);
+    }
+
+    /// Shows the browser rendering, or goes back from it to the HTML view.
+    pub fn toggle_original(&mut self) {
+        self.show(if self.mode == BodyMode::Original { BodyMode::Html } else { BodyMode::Original });
+    }
+
+    fn show(&mut self, mode: BodyMode) {
+        self.mode = mode;
         if self.mode == BodyMode::Original && self.snapshot_doc.is_none() {
             self.snapshot_doc = Some(orion_html::Doc::parse(r#"<img src="cid:orion-original" alt="original view">"#));
         }
@@ -110,10 +150,18 @@ impl Body {
     /// attachment of the message.
     pub fn image_data(&self, view: &MessageView, image: usize) -> Option<Vec<u8>> {
         if self.mode == BodyMode::Original {
-            return self.snapshot.as_ref().map(|s| s.0.clone());
+            return self.snapshot.as_ref().map(|s| s.png.clone());
         }
         let att = self.image_att.get(image).copied().flatten()?;
         Some(view.attachments[att].data.clone())
+    }
+
+    /// The text to write over the images: only the browser rendering has any.
+    pub fn image_text(&self) -> Vec<TextRun> {
+        match &self.snapshot {
+            Some(s) if self.mode == BodyMode::Original => s.text.clone(),
+            _ => Vec::new(),
+        }
     }
 
     /// Lays out for `width` if needed.
@@ -127,7 +175,7 @@ impl Body {
                 _ => &view.text_doc,
             };
             let px = &self.image_px;
-            let snap = self.snapshot.as_ref().map(|s| s.1);
+            let snap = self.snapshot.as_ref().map(|s| s.size);
             let lookup = |i: usize| if original { snap } else { px.get(i).copied().flatten() };
             // The rendering is as tall as the message: no height cap.
             let max_rows = if original { u16::MAX } else { max_rows };
@@ -247,6 +295,29 @@ mod tests {
         assert_eq!(to_line(&line(HC::Rgb(255, 80, 80)), HtmlColors::Auto, dark).spans[0].style.fg, Some(Color::Rgb(255, 80, 80)));
         assert_eq!(to_line(&line(HC::Rgb(255, 80, 80)), HtmlColors::None, dark).spans[0].style.fg, None);
         assert_eq!(to_line(&line(HC::Ansi(2)), HtmlColors::Auto, dark).spans[0].style.fg, Some(crate::theme::theme().ok), "basic colours take the theme's");
+    }
+
+    #[test]
+    fn original_view_lasts_as_long_as_its_rendering() {
+        let html = "<p>hi</p><img src='cid:x'>";
+        let raw = format!("Subject: x\r\nMIME-Version: 1.0\r\nContent-Type: text/html\r\n\r\n{html}");
+        let view = orion_core::parse::message_view(raw.as_bytes()).unwrap();
+        let mut body = Body::new(&view, true);
+        let made = |cols| Some(Snapshot { png: vec![cols as u8], size: (10, 10), cols, text: vec![TextRun { row: 0, col: 0, text: "hi".into(), style: Style::new() }] });
+
+        body.set_snapshot(made(80));
+        assert_eq!((body.mode, body.image_data(&view, 0)), (BodyMode::Original, Some(vec![80])), "shown when ready");
+        assert_eq!(body.image_text().len(), 1);
+        body.set_snapshot(made(60));
+        assert_eq!((body.mode, body.image_data(&view, 0)), (BodyMode::Original, Some(vec![60])), "replaced in place");
+
+        body.toggle_original();
+        assert_eq!((body.mode, body.image_text().len()), (BodyMode::Html, 0));
+        body.set_snapshot(made(70));
+        assert_eq!(body.mode, BodyMode::Html, "a late one does not bring it back");
+        body.toggle_original();
+        body.set_snapshot(None);
+        assert_eq!(body.mode, BodyMode::Html, "nothing to show");
     }
 
     #[test]

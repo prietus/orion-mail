@@ -8,6 +8,7 @@ mod compose_ui;
 mod daemon;
 mod ipc;
 mod keys;
+mod mosaic;
 mod native_host;
 mod setup;
 mod snapshot;

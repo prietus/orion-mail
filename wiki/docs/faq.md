@@ -65,7 +65,7 @@ with.
 
 ### Can I click links in the original view?
 
-It is an image, but every link carries its number in a small badge: `o`,
+Not with the mouse, but every link carries its number in a small badge: `o`,
 the number and `Enter` opens it.
 
 ### Where are my drafts?

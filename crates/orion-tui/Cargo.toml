@@ -12,6 +12,7 @@ name = "orion-mail"
 path = "src/main.rs"
 
 [dependencies]
+base64 = "0.22"
 edtui = { version = "0.11", default-features = false }
 zbus = "5"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }

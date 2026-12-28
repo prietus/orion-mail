@@ -373,6 +373,7 @@ mod daemon {
         let socket = dir.path().join("orion-mail.sock");
         let hook_out = dir.path().join("hook.txt");
         let mut cfg = Config::default();
+        cfg.daemon.tray = false; // Its bus name is per process: it would clash with the tray test.
         // Notifications go to a file: "title|body", one per line.
         let notified = dir.path().join("notified.txt");
         let notifier = dir.path().join("notify.sh");
@@ -575,6 +576,7 @@ mod protocols {
         let dir = tempfile::tempdir().unwrap();
         let socket = dir.path().join("orion-mail.sock");
         let mut cfg = Config::default();
+        cfg.daemon.tray = false; // Its bus name is per process: it would clash with the tray test.
         cfg.daemon.notify = false;
         let mut imap = dv.imap_config(PASSWORD);
         imap.poll_interval = 3600; // only IDLE can deliver the new mail in time

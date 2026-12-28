@@ -172,12 +172,13 @@ yourself; answering an encrypted message starts with encryption on.
   POP3 can only delete (`DELE`, on the server). The message leaves the list at
   once and comes back if the server refuses.
 - **Original view** (`V`): the HTML as designed, drawn by headless Chromium
-  into an image shown with sixel/kitty (needs `chromium`; `[ui]
-  html_renderer` picks another browser). Locked down: `<script>` removed, a
+  into an image shown with sixel/kitty, or into block characters with real
+  text over them elsewhere (needs `chromium`; `[ui] html_renderer` picks
+  another browser). Locked down: `<script>` removed, a
   Content-Security-Policy that forbids scripts and every network load, a dead
   proxy and a throwaway profile; only embedded images and the remote ones
-  already loaded with `L` are shown. It is an image: text cannot be selected,
-  but each link carries its number in a small badge (as in the text view;
+  already loaded with `L` are shown. Text can only be selected
+  in the block version; each link carries its number in a small badge (as in the text view;
   `[ui] link_markers = false` hides them), so `o` + number opens it. `V`
   again goes back.
 - **Remote images** (hosted on the internet, not attached) are never fetched

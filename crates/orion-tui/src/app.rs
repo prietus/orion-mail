@@ -8,7 +8,6 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent,
 use ratatui::layout::{Position, Rect};
 use ratatui::widgets::{ListState, TableState};
 use ratatui_image::picker::Picker;
-use ratatui_image::protocol::StatefulProtocol;
 
 use orion_core::config::{Config, SortOrder};
 use orion_core::model::{CryptoProblem, Envelope, Flag, MailboxInfo, MessageId, MessageView};
@@ -16,6 +15,7 @@ use zeroize::Zeroizing;
 
 use crate::body::{safe_url, Body, BodyMode, InlineImage, InlineKey};
 use crate::keys::{Action, Keymap};
+use crate::mosaic::Picture;
 use crate::worker::{Event, Request};
 
 pub struct Account {
@@ -119,7 +119,7 @@ pub struct Reader {
 pub struct ImageSlot {
     pub attachment: usize,
     /// `None` while decoding in the background.
-    pub state: Option<Result<StatefulProtocol, String>>,
+    pub state: Option<Result<Picture, String>>,
 }
 
 /// Where things were last drawn: what the mouse points at. A pane that is not
@@ -420,16 +420,13 @@ impl App {
                 };
                 self.mode = Mode::Card(lines);
             }
-            Event::InlineImage { id, mode, key, result } => {
+            Event::InlineImage { id, mode, key, image } => {
                 let Some(r) = &mut self.reader else { return };
                 if r.id != id {
                     return;
                 }
                 if let Some(body) = r.body.as_mut().filter(|b| b.mode == mode) {
-                    body.inline.insert(key, match result {
-                        Ok(p) => InlineImage::Ready(p),
-                        Err(e) => InlineImage::Failed(e),
-                    });
+                    body.inline.insert(key, image);
                 }
             }
             Event::Image { id, attachment, result } => {
@@ -439,7 +436,7 @@ impl App {
                     return;
                 }
                 slot.state = Some(match (result, &self.picker) {
-                    (Ok(img), Some(p)) => Ok(p.new_resize_protocol(img)),
+                    (Ok(img), Some(p)) => Ok(Picture::new(p, img)),
                     (Err(e), _) => Err(e),
                     (Ok(_), None) => Err("no image protocol".into()),
                 });
@@ -1006,77 +1003,76 @@ impl App {
             let Some(data) = body.image_data(view, key.0) else { continue };
             body.inline.insert(key, InlineImage::Pending);
             let (tx, id, picker, mode) = (self.events.clone(), r.id, picker.clone(), body.mode);
+            let text = body.image_text();
             std::thread::spawn(move || {
-                let result = image::load_from_memory(&data).map_err(|e| e.to_string()).and_then(|img| {
-                    ratatui_image::sliced::SlicedProtocol::new_with_resize(
-                        &picker,
-                        img,
-                        ratatui::layout::Size::new(key.1, key.2),
-                        ratatui_image::Resize::Fit(None),
-                    )
-                    .map(Box::new)
-                    .map_err(|e| e.to_string())
-                });
-                let _ = tx.send(Event::InlineImage { id, mode, key, result });
+                let image = InlineImage::new(&picker, &data, ratatui::layout::Size::new(key.1, key.2), &text);
+                let _ = tx.send(Event::InlineImage { id, mode, key, image });
             });
         }
     }
 
     /// `V`: the HTML as a browser draws it (Chromium, offline), or back.
     fn original_view(&mut self) {
-        let cell_w = self.picker.as_ref().map(|p| p.font_size().width as u32);
-        let browser = crate::snapshot::find_browser(self.cfg.ui.html_renderer.as_deref());
         let Some(r) = &mut self.reader else { return };
-        let (Some(view), Some(body)) = (&r.view, &mut r.body) else { return };
-        let Some(html) = view.html.clone() else {
-            self.status = "this message has no HTML version".into();
-            return;
-        };
-        if body.mode == BodyMode::Original || body.snapshot.is_some() {
-            body.set_original(None);
+        let Some(body) = &mut r.body else { return };
+        if body.snapshot.is_some() {
+            body.toggle_original();
             r.scroll = 0;
             self.needs_clear = true;
             return;
         }
-        let Some(cell_w) = cell_w else {
-            self.status = "the original view needs a terminal with images (sixel/kitty)".into();
+        self.render_original();
+    }
+
+    /// Has the browser draw the message for the width it is shown at.
+    pub fn render_original(&mut self) {
+        let browser = crate::snapshot::find_browser(self.cfg.ui.html_renderer.as_deref());
+        let Some(r) = &mut self.reader else { return };
+        let (Some(view), Some(body)) = (&r.view, &r.body) else { return };
+        let Some(html) = view.html.clone() else {
+            self.status = "this message has no HTML version".into();
+            return;
+        };
+        let Some(picker) = &self.picker else {
+            self.status = "images are turned off (image_protocol = \"none\" in [ui])".into();
             return;
         };
         let Some(browser) = browser else {
-            self.status = "the original view needs Chromium: install it, or set [ui] html_renderer".into();
-            return;
+            let id = r.id;
+            return self.on_snapshot(id, Err("it needs Chromium: install it, or set [ui] html_renderer".into()));
         };
         if r.rendering {
             return;
         }
         r.rendering = true;
-        let width = body.width().unwrap_or(100) as u32 * cell_w;
+        let cols = body.width().unwrap_or(100).max(1);
+        let (cell, text) = (picker.font_size(), crate::mosaic::needed(picker));
         let page = crate::snapshot::prepare_with(&html, &view.attachments, self.cfg.ui.link_markers);
         let (tx, id) = (self.events.clone(), r.id);
         self.status = "drawing the original with Chromium…".into();
         std::thread::spawn(move || {
-            let result = crate::snapshot::render(&browser, &page, width).map(|s| (s.png, s.size));
+            let result = crate::snapshot::render(&browser, &page, cols, cell, text);
             let _ = tx.send(Event::Snapshot { id, result });
         });
     }
 
-    fn on_snapshot(&mut self, id: MessageId, result: Result<(Vec<u8>, (u32, u32)), String>) {
+    fn on_snapshot(&mut self, id: MessageId, result: Result<crate::snapshot::Snapshot, String>) {
         let Some(r) = &mut self.reader else { return };
         if r.id != id {
             return;
         }
         r.rendering = false;
-        match result {
-            Ok(snap) => {
-                if let Some(body) = &mut r.body {
-                    body.set_original(Some(snap));
-                    r.scroll = 0;
-                    self.needs_clear = true;
-                    self.status = "original view · V: back to the text rendering".into();
-                }
-            }
-            Err(e) => self.status = format!("original view: {e}"),
+        let Some(body) = &mut r.body else { return };
+        let before = body.mode;
+        self.status = match &result {
+            Ok(_) => "original view · V: back to the text rendering".into(),
+            Err(e) => format!("original view: {e}"),
+        };
+        body.set_snapshot(result.ok());
+        if body.mode != before {
+            r.scroll = 0;
         }
+        self.needs_clear = true;
     }
 
     fn toggle_view(&mut self) {

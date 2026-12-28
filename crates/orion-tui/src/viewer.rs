@@ -12,11 +12,11 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use image::ImageFormat;
 use ratatui::text::Line;
 use ratatui_image::picker::Picker;
-use ratatui_image::protocol::StatefulProtocol;
 
 use orion_core::model::Attachment;
 
 use crate::keys::Action;
+use crate::mosaic::Picture;
 
 const TIMEOUT: Duration = Duration::from_secs(30);
 /// Text beyond this is an error (a hostile PDF), not something to read.
@@ -143,7 +143,7 @@ pub enum Content {
     Loading,
     Failed(String),
     Text(PageText),
-    Image { state: Box<StatefulProtocol>, size: (u32, u32) },
+    Image { picture: Picture, size: (u32, u32) },
 }
 
 pub struct Viewer {
@@ -175,7 +175,7 @@ impl Viewer {
             (Ok(Loaded::Text(t)), _) => Content::Text(t),
             (Ok(Loaded::Image(img)), Some(p)) => {
                 let size = (img.width(), img.height());
-                Content::Image { state: Box::new(p.new_resize_protocol(img)), size }
+                Content::Image { picture: Picture::new(p, img), size }
             }
             (Ok(Loaded::Image(_)), None) => Content::Failed("images are turned off (image_protocol = \"none\" in [ui])".into()),
             (Err(e), _) => Content::Failed(e),

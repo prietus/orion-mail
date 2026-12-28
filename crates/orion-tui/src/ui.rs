@@ -5,15 +5,14 @@ use ratatui::style::{Modifier, Style, Stylize};
 use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Block, BorderType, Cell, Clear, List, ListItem, Paragraph, Row, Table, Wrap};
 use ratatui::Frame;
-use ratatui_image::picker::Capability;
 use ratatui_image::sliced::{SignedPosition, SlicedImage};
-use ratatui_image::{Resize, StatefulImage};
 
 use orion_core::model::{human_size, CryptoProblem, CryptoReport, SigStatus, Trust};
 
 use crate::app::{App, Focus, Mode, Screen, Selection};
 use crate::body::{to_line, BodyMode, InlineImage};
 use crate::keys::Action;
+use crate::mosaic;
 use crate::theme::{Icon, Theme};
 use crate::viewer::{Content, Viewer};
 use orion_core::config::{LayoutMode, ListStyle};
@@ -141,7 +140,7 @@ fn draw_viewer(f: &mut Frame, v: &mut Viewer, area: Rect) -> Rect {
         Content::Loading => f.render_widget(Paragraph::new("opening…").fg(t().overlay), inner),
         Content::Failed(e) => f.render_widget(Paragraph::new(e.as_str()).wrap(Wrap { trim: false }).fg(t().error), inner),
         // Enlarged too: blocks are so coarse that every cell counts.
-        Content::Image { state, .. } => f.render_stateful_widget(StatefulImage::default().resize(Resize::Scale(None)), inner, state.as_mut()),
+        Content::Image { picture, .. } => picture.draw(f, inner, true),
         Content::Text(_) => {
             let lines: Vec<Line> = v.shown().map(|(line, matches, heading)| viewer_line(line, &matches, heading)).collect();
             // Never wrapped, which would break the layout: it moves sideways.
@@ -505,16 +504,9 @@ fn draw_reader(f: &mut Frame, app: &mut App, area: Rect) {
     let ui_cfg = app.cfg.ui.clone();
     let image_pct = ui_cfg.image_pane_percent.clamp(10, 90);
     let cell = app.picker.as_ref().map(|p| (p.font_size().width, p.font_size().height)).unwrap_or((10, 20));
-    let term_bg = app
-        .picker
-        .as_ref()
-        .and_then(|p| {
-            p.capabilities().iter().find_map(|c| match c {
-                Capability::Background(r, g, b) => Some(orion_html::Color::Rgb(*r, *g, *b)),
-                _ => None,
-            })
-        })
-        .unwrap_or(orion_html::Color::Rgb(24, 24, 24));
+    let [red, green, blue] = mosaic::background(app.picker.as_ref());
+    let term_bg = orion_html::Color::Rgb(red, green, blue);
+    let blocks = app.picker.as_ref().is_some_and(mosaic::needed);
     let has_picker = app.picker.is_some();
     let app_accounts = &app.accounts;
     let app_wide = app.wide;
@@ -676,10 +668,15 @@ fn draw_reader(f: &mut Frame, app: &mut App, area: Rect) {
             .map(|l| to_line(l, ui_cfg.html_colors, term_bg))
             .collect();
         f.render_widget(Paragraph::new(visible), body_area);
+        // Text only fits the page at the width it was measured for.
+        let stale = blocks && body.mode == BodyMode::Original && body.snapshot.as_ref().is_some_and(|s| s.cols != inner.width.max(1));
+        if stale {
+            f.render_widget(Paragraph::new("[drawing it for the new width…]").fg(t().overlay), body_area);
+        }
 
         // Inline images that show up in the viewport (even partially).
         let mut wanted = Vec::new();
-        for p in &rendered.placements {
+        for p in rendered.placements.iter().filter(|_| !stale) {
             let top = p.line as i64 - first_line as i64;
             if top + p.height as i64 <= 0 || top >= body_area.height as i64 {
                 continue;
@@ -690,6 +687,7 @@ fn draw_reader(f: &mut Frame, app: &mut App, area: Rect) {
                     let pos = SignedPosition { x: p.x as i16, y: top as i16 };
                     f.render_widget(SlicedImage::new(proto, pos), body_area);
                 }
+                Some(InlineImage::Blocks(cells)) => mosaic::draw(f.buffer_mut(), cells, body_area, p.x, top as i32),
                 other => {
                     let msg = match other {
                         Some(InlineImage::Failed(e)) => format!("[image: {e}]"),
@@ -707,8 +705,12 @@ fn draw_reader(f: &mut Frame, app: &mut App, area: Rect) {
                 }
             }
         }
+        let redraw = stale && !r.rendering;
         if !wanted.is_empty() {
             app.request_inline_images(wanted);
+        }
+        if redraw {
+            app.render_original();
         }
     }
 
@@ -726,7 +728,7 @@ fn draw_reader(f: &mut Frame, app: &mut App, area: Rect) {
         f.render_widget(block, img_area);
         if let Some(slot) = &mut r.image {
             match &mut slot.state {
-                Some(Ok(state)) => f.render_stateful_widget(StatefulImage::default().resize(Resize::Fit(None)), inner, state),
+                Some(Ok(picture)) => picture.draw(f, inner, false),
                 Some(Err(e)) => f.render_widget(Paragraph::new(format!("could not decode: {e}")).fg(t().error), inner),
                 None => f.render_widget(Paragraph::new("decoding…").fg(t().overlay), inner),
             }
@@ -1312,9 +1314,9 @@ mod smoke {
             Harness { app: App::new(cfg, keymap, Some(Picker::halfblocks()), tx, accounts), rx }
         }
 
-        /// Processes events until the condition holds (or fails after 5 s).
+        /// Processes events until the condition holds (or fails after 40 s: a browser is slow on a busy machine).
         fn until(&mut self, what: &str, cond: impl Fn(&App) -> bool) {
-            let deadline = Instant::now() + Duration::from_secs(5);
+            let deadline = Instant::now() + Duration::from_secs(40);
             while !cond(&self.app) {
                 let left = deadline.saturating_duration_since(Instant::now());
                 match self.rx.recv_timeout(left) {
@@ -1329,7 +1331,11 @@ mod smoke {
         }
 
         fn screen(&mut self) -> String {
-            let mut t = Terminal::new(TestBackend::new(100, 30)).unwrap();
+            self.screen_of(100)
+        }
+
+        fn screen_of(&mut self, width: u16) -> String {
+            let mut t = Terminal::new(TestBackend::new(width, 30)).unwrap();
             t.draw(|f| super::draw(f, &mut self.app)).unwrap();
             let buf = t.backend().buffer();
             (0..buf.area.height)
@@ -1417,11 +1423,49 @@ mod smoke {
         let mut h = viewing(None);
         let screen = h.screen();
         assert!(screen.lines().next().unwrap().contains("degradado.png · "), "{screen}");
-        let filled = screen.lines().filter(|l| l.contains('▀') || l.contains('▄')).count();
+        let filled = screen.lines().filter(|l| l.contains(['▃', '▄', '▅'])).count();
         assert!(filled >= 25, "{filled} of 28 rows:\n{screen}");
         h.key(KeyCode::Char('q'));
         assert!(matches!(h.app.mode, Mode::Normal));
         assert!(h.screen().contains("Foto del degradado"), "back in the message");
+    }
+
+    #[test]
+    fn original_view_has_text_and_follows_the_width() {
+        if crate::snapshot::find_browser(None).is_none() {
+            eprintln!("chromium not installed: test skipped");
+            return;
+        }
+        let ready = |a: &App| a.reader.as_ref().and_then(|r| r.body.as_ref()).is_some_and(|b| b.inline.values().any(|i| matches!(i, crate::body::InlineImage::Blocks(_))));
+        let cols = |a: &App| a.reader.as_ref().unwrap().body.as_ref().unwrap().snapshot.as_ref().map(|s| s.cols);
+        let mut h = Harness::new();
+        h.until("list", |a| a.envelopes.len() == 4 && !a.loading);
+        h.select_subject("Boletín solo HTML");
+        h.key(KeyCode::Enter);
+        h.until("message", |a| a.reader.as_ref().is_some_and(|r| r.view.is_some()));
+        h.screen();
+        h.key(KeyCode::Char('V'));
+        h.until("rendering", |a| cols(a).is_some());
+        h.screen();
+        h.until("picture", ready);
+        let (first, screen) = (cols(&h.app), h.screen());
+        assert!(screen.contains("original (drawn by Chromium)") && screen.contains("Este correo es solo HTML."), "{screen}");
+
+        let waiting = h.screen_of(80);
+        assert!(waiting.contains("drawing it for the new width") && !waiting.contains("Este correo es solo HTML."), "{waiting}");
+        h.until("rendering for the new width", |a| cols(a) != first);
+        h.screen_of(80);
+        h.until("new picture", ready);
+        let narrow = h.screen_of(80);
+        assert!(narrow.contains("original (drawn by Chromium)") && narrow.contains("Este correo es solo HTML."), "{narrow}");
+        h.key(KeyCode::Char('V'));
+        assert!(!h.screen_of(80).contains("original (drawn"), "V goes back");
+        h.key(KeyCode::Char('V'));
+        assert!(h.screen_of(80).contains("original (drawn"));
+        h.app.cfg.ui.html_renderer = Some("/nonexistent/chrome".into());
+        h.screen_of(100);
+        assert!(!h.screen_of(100).contains("original (drawn"), "it cannot be drawn again: the text view");
+        assert!(h.app.status.contains("needs Chromium"), "{}", h.app.status);
     }
 
     #[test]
@@ -1701,7 +1745,7 @@ mod smoke {
         h.until("message", |a| a.reader.as_ref().is_some_and(|r| r.view.is_some()));
         let s = h.screen(); // the first pass lays out and requests the inline image
         h.until("inline logo encoded", |a| {
-            a.reader.as_ref().and_then(|r| r.body.as_ref()).is_some_and(|b| b.inline.values().any(|i| matches!(i, crate::body::InlineImage::Ready(_))))
+            a.reader.as_ref().and_then(|r| r.body.as_ref()).is_some_and(|b| b.inline.values().any(|i| matches!(i, crate::body::InlineImage::Blocks(_))))
         });
         let s2 = h.screen();
         println!("{s}\n{s2}");
